@@ -118,3 +118,26 @@ test('live standings: this week projected in, Max PF on scored and projected poi
   assert.ok(a.wkMaxProj >= a.wk.proj - 0.01, 'best projected lineup is at least the started one');
   assert.equal(a.maxNow, Math.round((1200 + a.wkMax) * 100) / 100);
 });
+
+test('live week: sides for the season projection once a game has kicked off', async () => {
+  const { liveStandings, liveWeek, phi } = await import('../lib/gameday.js');
+  const teams = [{ rid: 1, name: 'A', w: 5, l: 5, t: 0, pf: 1000, maxPf: 1200 }, { rid: 2, name: 'B', w: 6, l: 4, t: 0, pf: 990, maxPf: 1100 }];
+  const games = parseScoreboard(board);
+  const lw = liveWeek(liveStandings({ teams, league, matchups, dict, proj, games }), games);
+  const a = lw.sides[1], b = lw.sides[2];
+  assert.equal(a.oppRid, 2);
+  assert.equal(a.res, 'W');
+  assert.equal(a.done, false);
+  assert.ok(a.sd > 0 && a.sd < 24, 'part of the lineup has played, so less than a full week of spread');
+  assert.ok(Math.abs(phi((a.mean - b.mean) / Math.hypot(a.sd, b.sd)) - a.win) < 1e-9, 'the sides reproduce the Game day win chance');
+
+  const pre = parseScoreboard({ events: board.events.map((e) => ({ ...e, competitions: [{ ...e.competitions[0], status: PRE }] })) });
+  assert.equal(liveWeek(liveStandings({ teams, league, matchups, dict, proj, games: pre }), pre), null, 'nothing has kicked off');
+  assert.equal(liveWeek(liveStandings({ teams, league, matchups, dict, proj, games: {} }), {}), null, 'no scoreboard');
+
+  const fin = parseScoreboard({ events: board.events.map((e) => ({ ...e, competitions: [{ ...e.competitions[0], status: FINAL }] })) });
+  const end = liveWeek(liveStandings({ teams, league, matchups, dict, proj, games: fin }), fin);
+  assert.equal(end.sides[1].done, true);
+  assert.equal(end.sides[1].sd, 0);
+  assert.equal(end.sides[2].win, 0);
+});

@@ -2,7 +2,7 @@ import { gate, lock } from '../splash/gate.js';
 import { downloadPoster, drawMockDraft, downloadCanvas, drawLedger } from './poster.js';
 import { createSync, NEED_TEAM } from '../lib/sync.js';
 import { networkSleeper } from '../lib/sleeper-port.js';
-import { buildModel, roundName, ordinal, dateStr, fmtK, dur } from '../lib/intel.js';
+import { buildModel, liveSeason, roundName, ordinal, dateStr, fmtK, dur } from '../lib/intel.js';
 import { ktcVerdict, fcAdjustment, letterGrade, gainPct } from '../lib/ktcmath.js';
 import { playerValue, withKtcSource, KTC_SOURCES } from '../lib/values.js';
 import { scoreLine, starterSlots, bestLineup } from '../lib/startsit.js';
@@ -15,7 +15,7 @@ import { ownTeam } from '../lib/ownteam.js';
 import { quickRefresh } from '../lib/alerts.js';
 import { gqlTrades, gqlLeaguePlayers } from '../lib/sleeper.js';
 import { fetchLeague, compareLeagues } from '../lib/compare.js';
-import { buildGameDay, loadGameDay, pairings, standings, weekSpan, anyLive, liveStandings } from '../lib/gameday.js';
+import { buildGameDay, loadGameDay, pairings, standings, weekSpan, anyLive, liveStandings, liveWeek } from '../lib/gameday.js';
 import { gameDayHtml } from './gameday-view.js';
 
 const sync = createSync({ sleeper: networkSleeper, store });
@@ -29,7 +29,7 @@ const S = {
   lab: { a: null, b: null, picked: new Set() },
   ui: { season: { key: 'playoffOdds', dir: -1 }, wk: { min: 0.1, pos: 'ALL' }, form: { rid: null, pos: 'ALL', sort: 'form' }, inc: { rid: 'all', from: '', to: '', status: 'all', sort: 'date', open: null }, boardEdit: false, sum: { key: 'posture', dir: -1 }, history: false, open: { managers: false, trades: true }, q: '', results: [], drawer: null, wv: { sort: 'value', pos: 'ALL', msg: '' }, rising: { pos: 'ALL', need: false, owner: 'all', sort: 'next3' }, posr: { mode: 'dyn', sort: 'avg', focus: 'RB', owner: 'all' }, cmp: { uid: null, lid: null, pos: 'ALL' }, dealTab: {}, tree: { zoom: 'fit', side: 'both', orient: 'auto', autoOrient: null, stacked: false, for: null, view: 'tree', kind: 'all', mgr: 'all', asset: 'all', sort: 'gen', depth: '0', open: {}, closed: {} }, lop: { key: 'gap', dir: -1 }, brs: { key: 'br', dir: -1 }, feedOpen: false },
   trending: null,
-  gd: { week: null, rid: null, forMe: null, data: {}, busy: false, err: null, timer: null, sort: 'proj', dir: -1 },
+  gd: { week: null, rid: null, forMe: null, data: {}, busy: false, err: null, failAt: 0, timer: null, sort: 'proj', dir: -1, season: null },
   pick: { q: '', leagues: null, leagueId: '', teams: null, teamUserId: '', busy: false, error: '', auto: false },
 };
 
@@ -698,15 +698,62 @@ function normCdf(z) {
   return z > 0 ? 1 - p : p;
 }
 
+// The week the season table follows live: the current one, while it is still a
+// regular-season week.
+function seasonLiveWeek() {
+  const m = S.model;
+  if (!m || !S.raw || (S.raw.nfl.seasonType && S.raw.nfl.seasonType !== 'regular')) return null;
+  const w = nflWeek();
+  return w === m.league.week && w <= m.league.regEnd ? w : null;
+}
+
+// This week's games folded into the season projection: the live win chance of
+// every matchup (the Game day odds) and the season re-run from there. Null until
+// the week's first kickoff, and when the live numbers haven't loaded.
+function seasonLive() {
+  const m = S.model, g = S.gd;
+  const week = seasonLiveWeek();
+  const d = week == null ? null : g.data[week];
+  if (!d || !d.matchups.length) return null;
+  const c = g.season;
+  if (c && c.at === d.at && c.model === m) return c.val;
+  const rows = liveStandings({
+    teams: m.teams.map((t) => ({ rid: t.rid, name: t.name, w: t.w, l: t.l, t: t.t || 0, pf: t.pf, maxPf: t.maxPf || 0 })),
+    league: S.raw.league, matchups: d.matchups, dict: S.dict, proj: d.proj || S.aux.proj || {}, fpBySid: S.aux.fpBySid || {},
+    stats: d.stats, games: d.games,
+  });
+  const lw = liveWeek(rows, d.games);
+  const val = lw ? { week, sides: lw.sides, sim: liveSeason(m, S.raw, { week, sides: lw.sides }), at: d.at, on: anyLive(d.games) } : null;
+  g.season = { at: d.at, model: m, val };
+  return val;
+}
+
+// Keep the live numbers coming while the season table is open.
+function seasonPoll() {
+  const g = S.gd;
+  const week = seasonLiveWeek();
+  if (week == null || g.busy || !gdRetryOk()) return;
+  const d = g.data[week];
+  const due = d ? d.at + (anyLive(d.games) ? GD_LIVE_MS : GD_IDLE_MS) - Date.now() : 0;
+  if (due <= 0) { clearTimeout(g.timer); g.timer = setTimeout(gdLoad, 0); } else if (!g.timer) g.timer = setTimeout(gdLoad, due);
+}
+
+function seasonTeams() {
+  const live = seasonLive();
+  return { live, teams: live ? S.model.teams.map((t) => ({ ...t, ...live.sim[t.rid] })) : S.model.teams };
+}
+
 function viewSeason() {
   const m = S.model;
   const st = S.ui.season;
+  seasonPoll();
+  const { live, teams } = seasonTeams();
   const pN = m.league.playoffTeams || 6;
   const n = m.teams.length;
   const regEnd = m.league.regEnd;
   const weeks = Array.from({ length: regEnd }, (_, i) => i + 1);
   const standing = Object.fromEntries([...m.teams].sort((a, b) => b.w - a.w || b.pf - a.pf).map((t, i) => [t.rid, i + 1]));
-  const rows = m.teams.map((t) => {
+  const rows = teams.map((t) => {
     const games = t.w + t.l + (t.t || 0);
     const left = t.remaining ? t.remaining.length : 0;
     const projW = t.expWins != null ? t.expWins : t.w;
@@ -720,6 +767,12 @@ function viewSeason() {
     const r = (t.results || []).find((x) => x.w === w);
     if (r) return `<td class="wk-r r-${r.res}" title="Week ${w}: ${r.pts.toFixed(1)}–${r.opp.toFixed(1)} vs ${esc(tname(r.oppRid))}">${r.res}</td>`;
     const up = (t.remaining || []).find((x) => x.w === w);
+    const lv = live && live.week === w ? live.sides[t.rid] : null;
+    if (lv && lv.win != null) {
+      const f = (x) => Number(x || 0).toFixed(2), p = Math.round(lv.win * 100);
+      if (lv.done) return `<td class="wk-r now r-${lv.res}" title="Week ${w} vs ${esc(tname(lv.oppRid))}: final ${f(lv.pts)}–${f(lv.oppPts)}. Joins the record when Sleeper closes the week.">${lv.res}</td>`;
+      return `<td class="wk-r proj now r-${lv.res}" title="Week ${w} vs ${esc(tname(lv.oppRid))}: ${f(lv.pts)}–${f(lv.oppPts)} now, on pace for ${f(lv.mean)}–${f(lv.oppProj)}, ${p}% to win">${lv.res || '·'}<span class="pp">${p}</span></td>`;
+    }
     if (up) { const o = team(up.rid); const p0 = o ? normCdf((t.strength - o.strength) / Math.sqrt((t.sd || 22) ** 2 + (o.sd || 22) ** 2)) : null; const pr = p0 == null ? '' : p0 >= 0.5 ? 'W' : 'L'; return `<td class="wk-r proj r-${pr}" title="Week ${w} vs ${esc(tname(up.rid))}${p0 != null ? `: projected ${pr === 'W' ? 'win' : 'loss'}, ${Math.round(p0 * 100)}% to win` : ''}">${pr || '·'}<span class="pp">${p0 != null ? Math.round(p0 * 100) : ''}</span></td>`; }
     return '<td class="wk-r">·</td>';
   };
@@ -740,16 +793,16 @@ function viewSeason() {
       ${m.teams[0].byeOdds != null ? `<td>${oddsCell(r.bye)}</td>` : ''}
       <td>${oddsCell(r.top)}</td>
     </tr>`).join('');
-  return `<div class="sec-h"><h2>Season table</h2><span class="row" style="gap:10px"><button class="btn sm primary" data-action="exportSeason">${icon('download')}Export PNG</button></span></div><div class="row" style="margin:-4px 0 10px"><span class="muted small">${n} teams · top ${pN} make the playoffs${m.teams[0].byeOdds != null ? ' · top 2 get a bye' : ''} · regular season ends week ${regEnd}</span></div>
+  return `<div class="sec-h"><h2>Season table</h2><span class="row" style="gap:10px"><button class="btn sm primary" data-action="exportSeason">${icon('download')}Export PNG</button></span></div><div class="row" style="margin:-4px 0 10px"><span class="muted small">${n} teams · top ${pN} make the playoffs${m.teams[0].byeOdds != null ? ' · top 2 get a bye' : ''} · regular season ends week ${regEnd}</span>${live ? `<span class="muted small season-live">${live.on ? '<span class="gd-dot"></span>' : ''}Week ${live.week} ${live.on ? 'live' : 'scores'} · updated ${esc(new Date(live.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}</span>` : ''}</div>
     <div class="card"><div class="scroll"><table class="t season">
       <thead>
-        <tr class="grp-h"><th colspan="3"></th><th colspan="${weeks.length}">Results · faded = projected (small number = % to win)</th><th colspan="5" class="grp">Scoring</th><th colspan="2" class="grp">Strength</th><th colspan="${m.teams[0].byeOdds != null ? 5 : 4}" class="grp">Projection</th></tr>
-        <tr>${th('standing', '#', 'num')}${th('name', 'Team', '')}${th('record', 'Record')}${weeks.map((w) => `<th class="num wk-h">${w}</th>`).join('')}
+        <tr class="grp-h"><th colspan="3"></th><th colspan="${weeks.length}">Results · faded = projected (small number = % to win)${live ? ` · week ${live.week} outlined = live` : ''}</th><th colspan="5" class="grp">Scoring</th><th colspan="2" class="grp">Strength</th><th colspan="${m.teams[0].byeOdds != null ? 5 : 4}" class="grp">Projection</th></tr>
+        <tr>${th('standing', '#', 'num')}${th('name', 'Team', '')}${th('record', 'Record')}${weeks.map((w) => `<th class="num wk-h${live && live.week === w ? ' now' : ''}">${w}</th>`).join('')}
         ${th('pf', 'PF', 'num grp')}${th('pa', 'PA')}${th('maxpf', 'Max PF', 'num', 'Points with the best possible lineup every week')}${th('eff', 'Eff.', 'num', 'Points scored as a share of max PF: how well he sets his lineup')}${th('allPlay', 'All-play', 'num', 'Record if he played every team every week')}
         ${th('best', 'Proj. max PF/wk', 'num grp', 'Projected max PF per week: what his best healthy lineup scores today, from each player\'s points per game')}${th('sos', 'Sched.', 'num', 'Remaining schedule difficulty: 1st = toughest')}
         ${th('projW', 'Proj. record', 'num grp')}${th('avgSeed', 'Avg seed', 'num')}${th('playoffOdds', 'Playoffs', '')}${m.teams[0].byeOdds != null ? th('bye', 'Bye', '') : ''}${th('top', '#1 seed', '')}</tr>
       </thead><tbody>${body}</tbody></table></div>
-      <p class="faint small" style="margin:10px 0 0">Projections run the rest of the regular season 3,000 times. Each team is assumed to start its <b>best lineup</b> from here on: strength blends the best lineup it could have started each week so far (max PF) with the best healthy lineup on its roster today, so recent trades and injuries count and lineup mistakes don't. Ties are broken by points for. The dashed line marks the playoff cut.</p></div>` + draftProjectionCard(m);
+      <p class="faint small" style="margin:10px 0 0">Projections run the rest of the regular season 3,000 times. Each team is assumed to start its <b>best lineup</b> from here on: strength blends the best lineup it could have started each week so far (max PF) with the best healthy lineup on its roster today, so recent trades and injuries count and lineup mistakes don't. Ties are broken by points for. The dashed line marks the playoff cut.${live ? ` <b>Week ${live.week} is live:</b> its column shows each matchup's win chance from the scores so far and what is left of each lineup's projection, as on Game day, and the projection columns count this week on those odds.` : ''}</p></div>` + draftProjectionCard(live ? { ...m, teams } : m);
 }
 
 function draftProjectionCard(m) {
@@ -2612,28 +2665,34 @@ function viewGameDay() {
   if (g.week == null) g.week = Math.min(18, Math.max(1, nflWeek()));
   const cur = nflWeek();
   const d = g.data[g.week];
-  if (!g.busy && (!d || Date.now() - d.at > 20e3)) { clearTimeout(g.timer); g.timer = setTimeout(gdLoad, 0); }
+  if (!g.busy && gdRetryOk() && (!d || Date.now() - d.at > 20e3)) { clearTimeout(g.timer); g.timer = setTimeout(gdLoad, 0); }
   const L = S.raw.league;
   const matchups = (d && d.matchups.length ? d.matchups : (S.raw.matchups || {})[g.week]) || [];
   const isCur = g.week === cur;
-  const gd = buildGameDay({
-    league: L, matchups, rid: g.rid, dict: S.dict,
+  const games = d ? d.games : {};
+  const inputs = {
+    league: L, matchups, dict: S.dict,
     proj: (d && d.proj) || (isCur ? S.aux.proj : null) || {},
     fpBySid: isCur ? S.aux.fpBySid || {} : {},
-    stats: d ? d.stats : {}, games: d ? d.games : {},
-  });
+    stats: d ? d.stats : {}, games,
+  };
+  const gd = buildGameDay({ ...inputs, rid: g.rid });
   const rank = standings(m.teams);
   const who = (rid) => {
     const t = team(rid);
     if (!t) return { name: tname(rid), sub: '', record: '', avatar: teamAvatar(null) };
     return { name: t.name, sub: t.teamName && t.teamName !== t.name ? t.teamName : '', record: `${t.w}-${t.l}-${t.t} | ${ordinal(rank[rid])}`, avatar: teamAvatar(t) };
   };
-  const strip = pairings(matchups).filter((p) => p.length === 2).map(([x, y]) => ({
-    on: x.roster_id === g.rid || y.roster_id === g.rid,
-    a: { rid: x.roster_id, name: tname(x.roster_id), pts: Number(x.points || 0) },
-    b: { rid: y.roster_id, name: tname(y.roster_id), pts: Number(y.points || 0) },
-  }));
-  const games = d ? d.games : {};
+  // Around the league: each score with the live projection beside it while anyone is left to play.
+  const strip = pairings(matchups).filter((p) => p.length === 2).map(([x, y]) => {
+    const pg = buildGameDay({ ...inputs, rid: x.roster_id });
+    const open = pg && pg.b && pg.a.left + pg.b.left > 0;
+    return {
+      on: x.roster_id === g.rid || y.roster_id === g.rid,
+      a: { rid: x.roster_id, name: tname(x.roster_id), pts: Number(x.points || 0), proj: open ? pg.a.liveProj : null },
+      b: { rid: y.roster_id, name: tname(y.roster_id), pts: Number(y.points || 0), proj: open ? pg.b.liveProj : null },
+    };
+  });
   // Standings table: the current week only (earlier weeks are already in the season numbers).
   let stand = null;
   if (isCur && matchups.length) {
@@ -2655,14 +2714,32 @@ function viewGameDay() {
   }, { esc, headshot });
 }
 
-// Fetch the shown week's matchups, stat lines and game clocks; poll every 30 s
-// while a game is on and every 5 min otherwise, only while the page is open.
+// The week to keep live, by page: the one on screen on Game day, the current one
+// on the Season table. Null on any other page.
+function gdPollWeek() {
+  const page = route().page;
+  return !S.raw ? null : page === 'gameday' ? S.gd.week : page === 'season' ? seasonLiveWeek() : null;
+}
+
+// After a failed update, wait a polling interval before trying again.
+function gdRetryOk() { return Date.now() - S.gd.failAt > GD_LIVE_MS; }
+
+// Re-render after a poll without losing a wide table's sideways scroll.
+function gdRender() {
+  const left = [...document.querySelectorAll('#view .scroll')].map((el) => el.scrollLeft);
+  render();
+  document.querySelectorAll('#view .scroll').forEach((el, i) => { if (left[i]) el.scrollLeft = left[i]; });
+}
+
+// Fetch the week's matchups, stat lines and game clocks; poll every 30 s while a
+// game is on and every 5 min otherwise, only while Game day or the Season table
+// is open.
 async function gdLoad() {
   const g = S.gd;
   clearTimeout(g.timer); g.timer = null;
-  if (route().page !== 'gameday' || !S.raw || g.busy) return;
+  const week = gdPollWeek();
+  if (week == null || g.busy) return;
   if (document.hidden) { g.timer = setTimeout(gdLoad, GD_LIVE_MS); return; }
-  const week = g.week;
   const prev = g.data[week];
   g.busy = true;
   try {
@@ -2671,14 +2748,17 @@ async function gdLoad() {
     if (!d.matchups.length && prev) d.matchups = prev.matchups;
     g.data[week] = d;
     g.err = d.boardError ? `Game clocks unavailable right now (${d.boardError}). Points still update.` : null;
+    g.failAt = 0;
   } catch (e) {
     g.err = `Couldn't update from Sleeper: ${e.message}. Showing the last numbers.`;
+    g.failAt = Date.now();
   }
   g.busy = false;
-  if (route().page !== 'gameday') return;
-  const d = g.data[g.week]; // the week may have changed while this one loaded
-  g.timer = setTimeout(gdLoad, !d ? 0 : anyLive(d.games) ? GD_LIVE_MS : GD_IDLE_MS);
-  render();
+  const now = gdPollWeek(); // the page or the week may have changed while this one loaded
+  if (now == null) return;
+  const d = g.data[now];
+  g.timer = setTimeout(gdLoad, !gdRetryOk() ? GD_LIVE_MS : !d ? 0 : anyLive(d.games) ? GD_LIVE_MS : GD_IDLE_MS);
+  gdRender();
 }
 
 // ---- waivers (overnight claimer) -------------------------------------------------------------
@@ -3978,7 +4058,8 @@ function tradeSummaryPoster() {
 }
 
 function seasonPoster() {
-  const m = S.model;
+  const { live, teams } = seasonTeams();
+  const m = live ? { ...S.model, teams } : S.model;
   const pN = m.league.playoffTeams || 6;
   const regEnd = m.league.regEnd;
   const weeks = Array.from({ length: regEnd }, (_, i) => i + 1);
@@ -3993,6 +4074,8 @@ function seasonPoster() {
   const weekCell = (t, w) => {
     const r = (t.results || []).find((x) => x.w === w);
     if (r) return { wl: r.res };
+    const lv = live && live.week === w ? live.sides[t.rid] : null;
+    if (lv && lv.win != null) return lv.done ? { wl: lv.res } : { wl: lv.res, proj: true, p: Math.round(lv.win * 100) };
     const up = (t.remaining || []).find((x) => x.w === w);
     if (!up) return { wl: '' };
     const o = team(up.rid);
@@ -4060,7 +4143,7 @@ function seasonPoster() {
       };
     }),
     notes: [
-      'Results: solid squares are played games; faded squares are projected, with the small number showing the % chance to win.',
+      `Results: solid squares are played games; faded squares are projected, with the small number showing the % chance to win.${live ? ` Week ${live.week} is from live scores.` : ''}`,
       'Projections run the rest of the regular season 3,000 times, with every team starting its best lineup: strength blends the best lineup it could have started each week (max PF) with its best healthy lineup today.',
       'Eff.: points scored as a share of max PF. All-play: the record a team would have if it played every other team every week. Sched.: remaining schedule difficulty, 1st = toughest.',
     ],

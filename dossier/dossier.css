@@ -678,6 +678,11 @@ input.labq { width: 100%; }
 .t.season td.wk-r.proj .pp { display: block; font-size: 9.5px; font-weight: 400; line-height: 1; margin-top: 1px; }
 .t.season td.wk-r.r-W { color: var(--good-t); }
 .t.season td.wk-r.r-L { color: var(--bad-t); }
+/* the week being played: live odds, outlined */
+.t.season td.wk-r.now { box-shadow: inset 0 0 0 1.5px var(--violet-2); }
+.t.season td.wk-r.proj.now { opacity: .9; }
+.t.season th.wk-h.now { color: var(--violet-2); font-weight: 700; }
+.season-live { display: inline-flex; align-items: center; gap: 7px; margin-left: 12px; }
 .slotdist { display: flex; align-items: flex-end; gap: 2px; height: 42px; min-width: 120px; }
 .slotdist i { display: block; width: 8px; background: var(--violet-2); border-radius: 2px 2px 0 0; }
 .t.season td.r-W { background: rgb(var(--green-rgb) / .38) !important; color: var(--on-strong) !important; }
@@ -1402,13 +1407,16 @@ table.t tr.hl td { background: rgb(var(--gold-rgb) / .12); }
 .gd-sub td { background: var(--surf-2); font-weight: 600; color: var(--text-2); font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; padding: 6px 10px; }
 .gd-foot { padding: 10px 14px; margin: 0; }
 .gd-strip { margin-top: 16px; }
-.gd-games { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
+.gd-games { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 8px; }
 .gd-game { display: flex; flex-direction: column; gap: 3px; text-align: left; background: var(--surf-1); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; color: var(--text); cursor: pointer; font: inherit; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .gd-game:hover { border-color: var(--line-2); }
 .gd-game.on { border-color: var(--violet); box-shadow: 0 0 0 1px var(--violet); }
 .gd-game span { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); }
 .gd-game span.lead { color: var(--text); font-weight: 600; }
 .gd-game em { font-style: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gd-game b { white-space: nowrap; }
+.gd-game b i { font-style: normal; font-weight: 400; color: var(--muted); }
+.gd-strip h3 .small { font-weight: 400; margin-left: 6px; }
 @media (max-width: 1320px) { .gd-t .gd-stat { display: none; } }
 @media (max-width: 1000px) {
   .gd-t .gd-x { display: none; }

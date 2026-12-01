@@ -152,11 +152,15 @@ function slotName(s) {
   return { SUPER_FLEX: 'SF', FLEX: 'W/R/T', WRRB_FLEX: 'W/R', REC_FLEX: 'W/T', IDP_FLEX: 'IDP' }[s] || s;
 }
 
+// Score, then the live projection in brackets while the matchup is still being played.
+const stripPts = (s) => `<b>${f2(s.pts)}${s.proj != null ? ` <i title="Projected final score">(${f2(s.proj)})</i>` : ''}</b>`;
+
 function stripHtml(strip, esc) {
   if (!strip || !strip.length) return '';
-  return `<div class="card gd-strip"><h3>Around the league</h3><div class="gd-games">${strip.map((p) => `
+  const projected = strip.some((p) => p.a.proj != null || p.b.proj != null);
+  return `<div class="card gd-strip"><h3>Around the league${projected ? ' <span class="muted small">score (projected final)</span>' : ''}</h3><div class="gd-games">${strip.map((p) => `
       <button class="gd-game ${p.on ? 'on' : ''}" data-action="gdPick" data-rid="${p.a.rid}">
-        <span class="${p.a.pts > p.b.pts ? 'lead' : ''}"><em>${esc(p.a.name)}</em><b>${f2(p.a.pts)}</b></span>
-        <span class="${p.b.pts > p.a.pts ? 'lead' : ''}"><em>${esc(p.b.name)}</em><b>${f2(p.b.pts)}</b></span>
+        <span class="${p.a.pts > p.b.pts ? 'lead' : ''}"><em>${esc(p.a.name)}</em>${stripPts(p.a)}</span>
+        <span class="${p.b.pts > p.a.pts ? 'lead' : ''}"><em>${esc(p.b.name)}</em>${stripPts(p.b)}</span>
       </button>`).join('')}</div></div>`;
 }

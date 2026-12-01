@@ -96,6 +96,11 @@ The sidebar on the left has every page. The top bar has search (players and mana
 
 Newest first. Casey's Dynasty Dashboard started at 2.23.0 as the team version of Waiver Vulture; the older entries are Waiver Vulture's history.
 
+### 2.46.0
+
+- **Season table: the week being played is live.** Once the week's first game kicks off, that week's column shows each matchup's live win chance (scores so far plus what is left of each lineup's projection, the same odds as Game day) with a violet outline, and finished matchups show their result. Projected record, average seed and the playoff, bye and #1 seed chances are re-run from those odds, so they move as the games do. The table refreshes every 30 seconds while games are on; Export PNG uses the same numbers. Before kickoff nothing changes.
+- **Game day: projected finals in Around the league.** Each score in the strip has its live projected final in brackets while anyone in that matchup is still to play.
+
 ### 2.45.0
 
 - **Game day: live standings with Max PF.** A table at the bottom of Game day ranks every team as if this week ended on the live projections, with projected record, projected PF, Max PF (counting this week's best possible lineup so far) and projected Max PF (this week's best lineup on live projections). Arrows show who moves up or down; the dashed line is the playoff cut.
