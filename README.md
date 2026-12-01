@@ -96,6 +96,10 @@ The sidebar on the left has every page. The top bar has search (players and mana
 
 Newest first. Casey's Dynasty Dashboard started at 2.23.0 as the team version of Waiver Vulture; the older entries are Waiver Vulture's history.
 
+### 2.46.1
+
+- **Season table opens in standings order.** Rows are now ordered by current standing (record, then points for), so the dashed playoff line sits under the team that holds the last playoff spot today. It used to open sorted by playoff chances, which could show a team below the line while it held a playoff spot. Click Playoffs to sort by chances as before.
+
 ### 2.46.0
 
 - **Season table: the week being played is live.** Once the week's first game kicks off, that week's column shows each matchup's live win chance (scores so far plus what is left of each lineup's projection, the same odds as Game day) with a violet outline, and finished matchups show their result. Projected record, average seed and the playoff, bye and #1 seed chances are re-run from those odds, so they move as the games do. The table refreshes every 30 seconds while games are on; Export PNG uses the same numbers. Before kickoff nothing changes.
