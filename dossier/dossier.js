@@ -10,7 +10,7 @@ import { DEFAULT_PLAN } from '../lib/engine.js';
 import { fcTrades } from '../lib/fctrades.js';
 import { repairBoard } from '../lib/draft.js';
 import { mockDraft } from '../lib/mock.js';
-import { normName, store, nextWindowStart, sleeperWaiverDay } from '../lib/util.js';
+import { normName, store, nextWindowStart, sleeperWaiverDay, leagueKey } from '../lib/util.js';
 import { ownTeam } from '../lib/ownteam.js';
 import { quickRefresh } from '../lib/alerts.js';
 import { gqlTrades, gqlLeaguePlayers, leagueRosters } from '../lib/sleeper.js';
@@ -278,7 +278,7 @@ function spark(vals, color = 'var(--violet-2)') {
   const pts = vals.map((v, i) => `${(i / (vals.length - 1)) * 86 + 2},${24 - ((v - min) / Math.max(0.1, max - min)) * 20}`).join(' ');
   return `<svg class="spark" viewBox="0 0 90 26"><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 }
-const uid = () => (S.raw ? `sleeper:${S.raw.league.league_id}` : null);
+const uid = () => (S.raw ? leagueKey(S.raw.league.league_id) : null);
 const plan = () => ({ ...DEFAULT_PLAN, ...((uid() && S.plans[uid()]) || {}) });
 
 
@@ -3054,16 +3054,18 @@ function runReasons(run, p) {
   return rows.length ? `<ul class="tl">${rows.join('')}</ul>${hint}` : '';
 }
 
+// Waiver plans are saved by the waiver engine (the background), so an overnight
+// run's update and an edit here can't overwrite each other. The page then shows
+// the plan as the engine saved it.
 async function savePlan(fn) {
   const u = uid();
-  const cur = (await chrome.storage.local.get('plans')).plans || {};
-  const p = { ...DEFAULT_PLAN, ...(cur[u] || {}) };
+  const p = { ...DEFAULT_PLAN, ...(S.plans[u] || {}) };
   p.drops = [...p.drops];
   p.targets = p.targets.map((t) => ({ ...t }));
   if (fn(p) === false) return;
-  cur[u] = p;
-  S.plans = cur;
-  await chrome.storage.local.set({ plans: cur });
+  const r = await chrome.runtime.sendMessage({ type: 'savePlan', uid: u, plan: p });
+  if (!r || !r.ok) throw new Error((r && r.error) || 'The waiver plan could not be saved.');
+  S.plans = { ...S.plans, [u]: r.plan };
 }
 
 // ---- positional ranks ------------------------------------------------------------------

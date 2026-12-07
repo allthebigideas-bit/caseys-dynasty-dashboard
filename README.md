@@ -106,6 +106,13 @@ Because the sample spreads out from this league, it leans toward dynasty leagues
 
 Newest first. Casey's Dynasty Dashboard started at 2.23.0 as the team version of Waiver Vulture; the older entries are Waiver Vulture's history.
 
+### 2.49.1
+
+- **Overnight waiver runs re-check the team every tick.** Once a run's window opens, each minute's check asks whether the Sleeper login in this Chrome still owns or co-owns the team, using that minute's rosters. If someone else has logged in, or a co-owner was removed, the run stops, claims nothing more, and the activity log says why.
+- **Co-owners can arm.** Arming now asks the same own-team question with live rosters, so a co-owner's login works. A league record with no owner details is refused; sync with your own team showing to fix it.
+- **Waiver plan edits are saved by the waiver engine.** The Waivers page sends each change to the background and shows the plan it saved, so an edit made during an overnight run can no longer overwrite the run's progress.
+- Under the hood: the waiver engine is built from its dependencies and has tests that drive a run from arming to claim.
+
 ### 2.49.0
 
 - **Flex options in the position filters.** Roster form, Rising players, Waivers, Pickup movers and League compare now offer this league's flex slots beside the single positions: a league with a W/R/T flex gets a **W/R/T** choice that shows RBs, WRs and TEs together. Superflex shows as Q/W/R/T, a WR/RB flex as W/R, a WR/TE flex as W/T. Each league sees only the flex types it starts.

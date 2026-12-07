@@ -4,10 +4,13 @@
 import { store, log, notify } from './lib/util.js';
 import { swapAccount } from './lib/accounts.js';
 import * as sleeper from './lib/sleeper.js';
-import * as engine from './lib/engine.js';
+import { createEngine } from './lib/engine.js';
+import { networkSleeper } from './lib/sleeper-port.js';
 import * as alerts from './lib/alerts.js';
 import * as movers from './lib/movers.js';
 import { ownTeam } from './lib/ownteam.js';
+
+const engine = createEngine({ store, sleeper: networkSleeper, alarms: chrome.alarms, power: chrome.power, notify });
 
 const DOSSIER = 'dossier/dossier.html';
 const MOVERS = 'dossier/dossier.html#movers';
@@ -128,6 +131,10 @@ const handlers = {
 
   async dryRun({ uid }) {
     return { actions: await engine.dryRun(uid) };
+  },
+
+  async savePlan({ uid, plan }) {
+    return { plan: await engine.savePlan(uid, plan) };
   },
 
   async watchNow() {
