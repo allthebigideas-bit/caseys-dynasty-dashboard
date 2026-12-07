@@ -90,11 +90,31 @@ The sidebar on the left has every page. The top bar has search (players and mana
   - Watch the activity log.
 
   "Waiver target" buttons on the Rising players page and in player panels add straight to your list.
+- **Pickup movers:** who Sleeper managers everywhere are adding right now. Each player shows his adds in the last 3 hours, 24 hours and 7 days, his pace (the last 3 hours against his own day's average), a chart of the last two days, drops, dynasty value, and whether he is a free agent or on a roster in this league. Free agents get a "+ Target" button. Tick the box and Chrome notifies you when a free agent in this league starts to move. Below is the list of most dropped players.
+- **Sleeper-wide:** what a sample of finished Sleeper league seasons says goes with winning, with this league set beside it. Cards cover commissioners against everyone else, pickups (most active quarter of each league against the least), lineup setting, how far the standings drift from the scoring table, last season's finish against this season's, and draft slot. The table at the bottom gives every team here its schedule luck, schedule rank, pickups, trades and lineup efficiency. See "The Sleeper-wide sample" below for where the numbers come from.
 - **Picks**, **Market** and **Settings** work as before.
+
+## The Sleeper-wide sample
+
+A scheduled GitHub job (`.github/workflows/sleeper-wide.yml`, script in `scripts/sleeper-wide/`) runs every night. It starts from this league's managers, follows them to their other leagues and those leagues' managers, and turns every finished regular season it meets into one compact record: each team's record, points for and against, best-possible points, pickups, trades, whether a commissioner owns it, last season's standing and draft slot. Leagues of 8 to 14 teams count; best ball leagues and leagues with an unowned team don't. Each night adds up to 600 league seasons, to a ceiling of 10,000.
+
+The records and the summary the dashboard reads live on the `sleeper-wide-data` branch, as a single commit the job replaces each night, so `main` never changes. Only Sleeper's public read API is used and no names are kept. To run it by hand: the repository's **Actions** tab, **sleeper-wide**, **Run workflow**. GitHub pauses scheduled jobs in a repository with no activity for 60 days; **Run workflow** starts it again.
+
+Because the sample spreads out from this league, it leans toward dynasty leagues and people who play in many leagues. The numbers show what goes with winning, not what causes it.
 
 ## What changed
 
 Newest first. Casey's Dynasty Dashboard started at 2.23.0 as the team version of Waiver Vulture; the older entries are Waiver Vulture's history.
+
+### 2.48.0
+
+- **Sleeper-wide page.** A nightly job samples finished Sleeper league seasons (see "The Sleeper-wide sample"), and a new page under Others shows what they say: commissioners against everyone else, pickups, lineup setting, schedule, last season's finish against this one, and draft slot, each with the number of teams behind it. Your own figures are worked into each card.
+- **This league beside the sample.** A table on the same page gives every team its points rank, schedule luck (points rank minus standing), schedule rank by points against, pickups, trades, lineup efficiency and last season's finish.
+
+### 2.47.0
+
+- **Pickup movers page.** A new page under Waivers lists the players being added across all of Sleeper in the last 3 hours, with each one's pace: his last 3 hours against his own 24-hour average. A player is "moving" at 1.5x or better with at least 1,500 adds, inside the top 25. Each row shows whether he is a free agent or on a roster in this league, with a "+ Target" button for free agents, and the most dropped players are listed below.
+- **Mover alerts.** The dashboard reads Sleeper's add counts every 20 minutes while Chrome is open. When a free agent in your league starts to move, Chrome notifies you (at most once per player every three days) and the alert history keeps it. Clicking the notification opens Pickup movers. Turn it off with the box on that page. Like the other alerts, it needs your own team and a Sleeper login.
 
 ### 2.46.0
 

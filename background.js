@@ -1,14 +1,17 @@
 // Service worker: message router, alarms, network rules,
 // and the dossier's background watcher.
 
-import { store, log, normName, bestMatch } from './lib/util.js';
+import { store, log, normName, bestMatch, notify } from './lib/util.js';
 import { swapAccount } from './lib/accounts.js';
 import * as sleeper from './lib/sleeper.js';
 import * as engine from './lib/engine.js';
 import * as alerts from './lib/alerts.js';
+import * as movers from './lib/movers.js';
+import { ownTeam } from './lib/ownteam.js';
 
 const DOSSIER = 'dossier/dossier.html';
 const WAIVERS = 'dossier/dossier.html#waivers';
+const MOVERS = 'dossier/dossier.html#movers';
 
 // Sleeper's GraphQL endpoint expects requests to come from sleeper.com.
 // This rule only touches requests this extension itself sends there.
@@ -64,7 +67,10 @@ chrome.runtime.onStartup.addListener(async () => {
 
 chrome.alarms.onAlarm.addListener((a) => {
   if (a.name === 'wv-tick') engine.tick();
-  if (a.name === 'dossier-watch') alerts.check().catch((e) => console.warn('[CDD] watch', e));
+  if (a.name === 'dossier-watch') {
+    alerts.check().catch((e) => console.warn('[CDD] watch', e));
+    movers.check({ notify: (title, body) => notify(title, body, `movers-${Date.now()}`), sleeper, ownTeam }).catch((e) => console.warn('[CDD] movers', e));
+  }
 });
 
 async function openPage(path) {
@@ -81,7 +87,7 @@ async function openPage(path) {
 
 chrome.action.onClicked.addListener(() => openPage(DOSSIER));
 chrome.notifications.onClicked.addListener((id) => {
-  openPage(DOSSIER);
+  openPage(id.startsWith('movers-') ? MOVERS : DOSSIER);
   chrome.notifications.clear(id);
 });
 
