@@ -789,9 +789,14 @@ function viewSeason() {
     return '<td class="wk-r">·</td>';
   };
   const oddsCell = (v) => (v < 0 ? '—' : `<div class="oddcell"><span>${pct(v)}</span>${bar(v, v >= 0.75 ? 'green' : v <= 0.25 ? 'red' : 'orange')}</div>`);
-  const showCut = st.key === 'standing' || st.key === 'playoffOdds' || st.key === 'projW';
+  // The dashed line only means something when the rows run best to worst by standing or by projection.
+  const showCut = (st.key === 'standing' && st.dir === 1) || ((st.key === 'playoffOdds' || st.key === 'projW') && st.dir === -1);
+  // What the row order means, and so what the dashed line is.
+  const orderNote = showCut
+    ? (st.key === 'standing' ? 'ordered by today\'s standings: the dashed line is the playoff cut today' : `ordered by ${st.key === 'projW' ? 'projected record' : 'playoff chances'}: the dashed line is the projected playoff cut`)
+    : 'click Playoffs or Now to show the playoff cut';
   const body = rows.map((r, i) => `<tr class="${r.t.isMe ? 'me' : ''} ${showCut && i === pN - 1 ? 'cutline' : ''}">
-      <td class="num">${r.standing}</td>
+      <td class="num"><b class="${r.standing <= pN ? 'up' : 'faint'}" title="${r.standing <= pN ? 'In a playoff spot today' : 'Outside the playoff spots today'}">${r.standing}</b></td>
       <td><div class="who">${teamAvatar(r.t)}<div>${tlink(r.rid)}<div class="meta">${esc(r.t.teamName || '')}</div></div></div></td>
       <td class="num"><b>${r.t.w}-${r.t.l}${r.t.t ? '-' + r.t.t : ''}</b><div class="small muted">${esc(r.streak)}</div></td>
       ${weeks.map((w) => res(r.t, w)).join('')}
@@ -805,16 +810,16 @@ function viewSeason() {
       ${m.teams[0].byeOdds != null ? `<td>${oddsCell(r.bye)}</td>` : ''}
       <td>${oddsCell(r.top)}</td>
     </tr>`).join('');
-  return `<div class="sec-h"><h2>Season table</h2><span class="row" style="gap:10px"><button class="btn sm primary" data-action="exportSeason">${icon('download')}Export PNG</button></span></div><div class="row" style="margin:-4px 0 10px"><span class="muted small">${n} teams · top ${pN} make the playoffs${m.teams[0].byeOdds != null ? ' · top 2 get a bye' : ''} · regular season ends week ${regEnd}</span>${live ? `<span class="muted small season-live">${live.on ? '<span class="gd-dot"></span>' : ''}Week ${live.week} ${live.on ? 'live' : 'scores'} · updated ${esc(new Date(live.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}</span>` : ''}</div>
+  return `<div class="sec-h"><h2>Season table</h2><span class="row" style="gap:10px"><button class="btn sm primary" data-action="exportSeason">${icon('download')}Export PNG</button></span></div><div class="row" style="margin:-4px 0 10px"><span class="muted small">${n} teams · top ${pN} make the playoffs${m.teams[0].byeOdds != null ? ' · top 2 get a bye' : ''} · regular season ends week ${regEnd} · ${esc(orderNote)}</span>${live ? `<span class="muted small season-live">${live.on ? '<span class="gd-dot"></span>' : ''}Week ${live.week} ${live.on ? 'live' : 'scores'} · updated ${esc(new Date(live.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}</span>` : ''}</div>
     <div class="card"><div class="scroll"><table class="t season">
       <thead>
         <tr class="grp-h"><th colspan="3"></th><th colspan="${weeks.length}">Results · faded = projected (small number = % to win)${live ? ` · week ${live.week} outlined = live` : ''}</th><th colspan="5" class="grp">Scoring</th><th colspan="2" class="grp">Strength</th><th colspan="${m.teams[0].byeOdds != null ? 5 : 4}" class="grp">Projection</th></tr>
-        <tr>${th('standing', '#', 'num')}${th('name', 'Team', '')}${th('record', 'Record')}${weeks.map((w) => `<th class="num wk-h${live && live.week === w ? ' now' : ''}">${w}</th>`).join('')}
+        <tr>${th('standing', 'Now', 'num')}${th('name', 'Team', '')}${th('record', 'Record')}${weeks.map((w) => `<th class="num wk-h${live && live.week === w ? ' now' : ''}">${w}</th>`).join('')}
         ${th('pf', 'PF', 'num grp')}${th('pa', 'PA')}${th('maxpf', 'Max PF', 'num', 'Points with the best possible lineup every week')}${th('eff', 'Eff.', 'num', 'Points scored as a share of max PF: how well he sets his lineup')}${th('allPlay', 'All-play', 'num', 'Record if he played every team every week')}
         ${th('best', 'Proj. max PF/wk', 'num grp', 'Projected max PF per week: what his best healthy lineup scores today, from each player\'s points per game')}${th('sos', 'Sched.', 'num', 'Remaining schedule difficulty: 1st = toughest')}
         ${th('projW', 'Proj. record', 'num grp')}${th('avgSeed', 'Avg seed', 'num')}${th('playoffOdds', 'Playoffs', '')}${m.teams[0].byeOdds != null ? th('bye', 'Bye', '') : ''}${th('top', '#1 seed', '')}</tr>
       </thead><tbody>${body}</tbody></table></div>
-      <p class="faint small" style="margin:10px 0 0">Projections run the rest of the regular season 3,000 times. Each team is assumed to start its <b>best lineup</b> from here on: strength blends the best lineup it could have started each week so far (max PF) with the best healthy lineup on its roster today, so recent trades and injuries count and lineup mistakes don't. Ties are broken by points for. The dashed line marks the playoff cut.${live ? ` <b>Week ${live.week} is live:</b> its column shows each matchup's win chance from the scores so far and what is left of each lineup's projection, as on Game day, and the projection columns count this week on those odds.` : ''}</p></div>` + draftProjectionCard(live ? { ...m, teams } : m);
+      <p class="faint small" style="margin:10px 0 0">Projections run the rest of the regular season 3,000 times. Each team is assumed to start its <b>best lineup</b> from here on: strength blends the best lineup it could have started each week so far (max PF) with the best healthy lineup on its roster today, so recent trades and injuries count and lineup mistakes don't. Ties are broken by points for. <b>Now</b> is each team's place in the standings today (record, then points for), green while it holds a playoff spot. The table opens in order of playoff chances, so the dashed line is the projected playoff cut: a team can hold a spot today and still sit below it. Click Now to order by today's standings instead.${live ? ` <b>Week ${live.week} is live:</b> its column shows each matchup's win chance from the scores so far and what is left of each lineup's projection, as on Game day, and the projection columns count this week on those odds.` : ''}</p></div>` + draftProjectionCard(live ? { ...m, teams } : m);
 }
 
 function draftProjectionCard(m) {

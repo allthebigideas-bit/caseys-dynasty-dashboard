@@ -106,6 +106,10 @@ Because the sample spreads out from this league, it leans toward dynasty leagues
 
 Newest first. Casey's Dynasty Dashboard started at 2.23.0 as the team version of Waiver Vulture; the older entries are Waiver Vulture's history.
 
+### 2.48.1
+
+- **Season table says what its order means.** The table still opens in order of playoff chances, so the dashed line is the projected playoff cut. The first column is now headed **Now**: each team's place in the standings today (record, then points for), green while it holds a playoff spot. A line under the title says what the rows are ordered by and what the dashed line marks, and the line no longer shows when the order is reversed.
+
 ### 2.48.0
 
 - **Sleeper-wide page.** A nightly job samples finished Sleeper league seasons (see "The Sleeper-wide sample"), and a new page under Others shows what they say: commissioners against everyone else, pickups, lineup setting, schedule, last season's finish against this one, and draft slot, each with the number of teams behind it. Your own figures are worked into each card.
