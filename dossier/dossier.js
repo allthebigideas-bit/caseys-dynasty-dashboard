@@ -5,7 +5,7 @@ import { networkSleeper } from '../lib/sleeper-port.js';
 import { buildModel, liveSeason, roundName, ordinal, dateStr, fmtK, dur } from '../lib/intel.js';
 import { ktcVerdict, fcAdjustment, letterGrade, gainPct } from '../lib/ktcmath.js';
 import { playerValue, withKtcSource, KTC_SOURCES } from '../lib/values.js';
-import { scoreLine, starterSlots, bestLineup } from '../lib/startsit.js';
+import { scoreLine, starterSlots, bestLineup, flexFilters, posMatches } from '../lib/startsit.js';
 import { DEFAULT_PLAN } from '../lib/engine.js';
 import { fcTrades } from '../lib/fctrades.js';
 import { repairBoard } from '../lib/draft.js';
@@ -265,6 +265,11 @@ function posture(t) {
   return `<span class="pill judge ${p.tone}" title="${esc(p.blurb)} (${esc(p.conf)} confidence)">${esc(p.label.charAt(0) + p.label.slice(1).toLowerCase())}</span>`;
 }
 function posTag(pos) { return `<span class="pos ${esc(pos)}">${esc(pos || '—')}</span>`; }
+// Position-filter choices: the single positions a page offers, then this league's flex slots.
+const flexOpts = () => (S.raw ? flexFilters(S.raw.league.roster_positions) : []);
+const posOpts = (base = ['QB', 'RB', 'WR', 'TE']) => [['ALL', 'All positions'], ...base.map((p) => [p, p]), ...flexOpts().map((f) => [f.value, f.label])];
+// A remembered choice this league doesn't offer (a flex slot from another league) falls back to all.
+const posChoice = (v, base) => (posOpts(base).some(([x]) => x === v) ? v : 'ALL');
 function playerLink(sid, label) { return `<button class="link" data-action="player" data-sid="${esc(sid)}">${esc(label || P(sid).name)}</button>`; }
 function bar(frac, cls = '') { return `<div class="bar ${cls}"><i style="width:${Math.max(0, Math.min(100, (frac || 0) * 100)).toFixed(1)}%"></i></div>`; }
 function spark(vals, color = 'var(--violet-2)') {
@@ -1594,7 +1599,7 @@ function viewForm() {
   const t = team(rid);
   const idx = formIndex();
   const pct0 = (v) => (v == null ? '—' : `${Math.round(v * 100)}%`);
-  let rows = (t.roster.players || []).filter((sid) => STARTER_LINE[(S.dict[sid] || [])[1]]).map(formOf).filter((x) => x && (f.pos === 'ALL' || x.pos === f.pos));
+  let rows = (t.roster.players || []).filter((sid) => STARTER_LINE[(S.dict[sid] || [])[1]]).map(formOf).filter((x) => x && posMatches(posChoice(f.pos), x.pos));
   const order = { hot: 0, steady: 1, new: 2, cold: 3 };
   rows.sort((a, b) => (f.sort === 'avg' ? (b.ptsAvg || 0) - (a.ptsAvg || 0) : f.sort === 'snap' ? (b.dSnap ?? -9) - (a.dSnap ?? -9) : f.sort === 'opp' ? (b.dOpp || 0) - (a.dOpp || 0) : (order[a.heat] - order[b.heat]) || (b.heatPct - a.heatPct)));
   const cell = (g, pos) => {
@@ -1627,7 +1632,7 @@ function viewForm() {
   const risers = [...pool].map(formOf).filter((x) => x && x.n >= 4 && (x.dSnap != null ? x.dSnap >= 0.1 : x.dOpp >= 0.35) && x.opp3 >= 4).sort((a, b) => (b.dSnap ?? b.dOpp) - (a.dSnap ?? a.dOpp)).slice(0, 12);
   const riserRows = risers.map((x) => `<tr><td><div class="who">${headshot(x.sid)}<div>${playerLink(x.sid)}<div class="meta">${posTag(x.pos)} ${esc(P(x.sid).team || '')}</div></div></div></td><td>${owner[x.sid] != null ? tlink(owner[x.sid]) : `<button class="btn sm" data-action="addTarget" data-sid="${esc(x.sid)}">Free agent · + target</button>`}</td><td class="num">${W.snaps ? `${pct0(x.snapAvg)} → <b>${pct0(x.snap3)}</b>` : '—'}</td><td class="num">${x.oppAvg.toFixed(1)} → <b>${x.opp3.toFixed(1)}</b></td><td class="num">${x.ptsAvg.toFixed(1)} → <b>${x.pts3.toFixed(1)}</b></td></tr>`).join('');
   const sel = (key, opts) => `<select data-form="${key}">${opts.map(([v, l]) => `<option value="${v}" ${String(f[key] ?? '') === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
-  return `<div class="card"><div class="sec-h"><h3 style="margin:0">Roster form</h3><div class="row">${sel('rid', m.teams.map((x) => [x.rid, x.isMe ? `${x.name} (you)` : x.name]).map(([v, l]) => [v, l]).map((o) => o)).replace(`value="${rid}"`, `value="${rid}" selected`)}${sel('pos', [['ALL', 'All positions'], ['QB', 'QB'], ['RB', 'RB'], ['WR', 'WR'], ['TE', 'TE']])}${sel('sort', [['form', 'Hottest first'], ['avg', 'Season average'], ['snap', 'Snap share change'], ['opp', 'Opportunity change']])}</div></div>
+  return `<div class="card"><div class="sec-h"><h3 style="margin:0">Roster form</h3><div class="row">${sel('rid', m.teams.map((x) => [x.rid, x.isMe ? `${x.name} (you)` : x.name]).map(([v, l]) => [v, l]).map((o) => o)).replace(`value="${rid}"`, `value="${rid}" selected`)}${sel('pos', posOpts())}${sel('sort', [['form', 'Hottest first'], ['avg', 'Season average'], ['snap', 'Snap share change'], ['opp', 'Opportunity change']])}</div></div>
       <p class="lede">Points are scored with your league's settings. <b>Hot/cold</b> compares his last 3 games with his season average (±20%). Each week's box is coloured by where he finished at his position: <span class="lg c-elite">elite</span> <span class="lg c-start">starter</span> <span class="lg c-flex">flex</span> <span class="lg c-bad">below</span>. <b>Snaps</b> is his share of the team's offensive plays; <b>opportunities</b> are targets plus carries (pass attempts plus carries for QBs). Trends compare usage with production: more work usually comes before more points.${W.snaps ? '' : ' Snap counts aren\'t in Sleeper\'s data this season, so trends use opportunities only.'}</p>
       <div class="scroll"><table class="t form"><thead><tr><th>Player</th><th class="num">Avg</th><th class="num">Last 3</th><th>Form</th>${idx.weeks.map((w) => `<th class="num wk-h">W${w}</th>`).join('')}<th class="num">Snaps season → last 3</th><th class="num">Opps/g season → last 3</th><th class="num" title="Weeks he finished as a weekly starter at his position">Starter wks</th><th>Trend</th></tr></thead><tbody>${body || `<tr><td colspan="${idx.weeks.length + 8}" class="muted">No players match.</td></tr>`}</tbody></table></div>
       <p class="faint small">Highlighted rows are his best lineup. Weekly stats through week ${idx.weeks[idx.weeks.length - 1]}, from Sleeper.</p></div>
@@ -2576,7 +2581,7 @@ function viewRising() {
   if (!m.aging) return `<div class="card"><h3>Rising players</h3><p class="muted">Season stats haven't loaded yet. Sync to build the aging model.</p></div>`;
   const me = team(m.me);
   const f = S.ui.rising;
-  let list = m.aging.targets.filter((x) => (f.pos === 'ALL' || x.pos === f.pos) && (!f.need || x.fitsNeed) && (f.owner === 'all' || (f.owner === 'fa' ? x.rid == null : f.owner === 'sellers' ? x.rid != null && team(x.rid).posture.tone === 'sell' : x.rid != null)));
+  let list = m.aging.targets.filter((x) => posMatches(posChoice(f.pos), x.pos) && (!f.need || x.fitsNeed) && (f.owner === 'all' || (f.owner === 'fa' ? x.rid == null : f.owner === 'sellers' ? x.rid != null && team(x.rid).posture.tone === 'sell' : x.rid != null)));
   list = [...list].sort((a, b) => (f.sort === 'bargain' ? b.bargain - a.bargain : f.sort === 'age' ? a.age - b.age : b.next3 - a.next3));
   const row = (x) => `<tr>
     <td><div class="who">${headshot(x.id)}<div>${playerLink(x.id, x.name)}<div class="meta">${posTag(x.pos)} ${esc(x.team)} · ${Math.floor(x.age)} · ${esc(x.tier)}</div></div></div></td>
@@ -2594,7 +2599,7 @@ function viewRising() {
     <div class="grid">
       <div class="card"><h3>Coming into their peak</h3>
         <p class="lede">Players at or below their position's peak age who already produce like weekly starters, projected three seasons forward. "Per 1k" is projected points over the next three seasons per 1,000 of dynasty value: higher means cheaper production.</p>
-        <div class="row" style="margin-bottom:10px">${sel('pos', [['ALL', 'All positions'], ['QB', 'QB'], ['RB', 'RB'], ['WR', 'WR'], ['TE', 'TE']])}${sel('owner', [['all', 'Any owner'], ['rostered', 'On rosters'], ['sellers', 'On selling teams'], ['fa', 'Free agents']])}${sel('sort', [['next3', 'Most projected points'], ['bargain', 'Best value per point'], ['age', 'Youngest']])}<label class="row small muted"><input type="checkbox" data-rising="need" ${f.need ? 'checked' : ''}> Only my needs (${esc(me.needs.join(', ') || 'none')})</label></div>
+        <div class="row" style="margin-bottom:10px">${sel('pos', posOpts())}${sel('owner', [['all', 'Any owner'], ['rostered', 'On rosters'], ['sellers', 'On selling teams'], ['fa', 'Free agents']])}${sel('sort', [['next3', 'Most projected points'], ['bargain', 'Best value per point'], ['age', 'Youngest']])}<label class="row small muted"><input type="checkbox" data-rising="need" ${f.need ? 'checked' : ''}> Only my needs (${esc(me.needs.join(', ') || 'none')})</label></div>
         <div class="scroll"><table class="t"><thead><tr><th>Player</th><th>Owner</th><th class="num">Pts/g ${m.league.season}</th><th class="num">${m.league.season + 1}</th><th class="num">${m.league.season + 2}</th><th>Trend</th><th class="num">Prime yrs</th><th class="num">Value</th><th class="num">Per 1k</th><th></th></tr></thead><tbody>${list.map(row).join('') || '<tr><td colspan="10" class="muted">No players match these filters.</td></tr>'}</tbody></table></div>
       </div>
       <div class="card"><h3>How the projection works</h3><ul class="ev">
@@ -2796,7 +2801,7 @@ function viewMovers() {
   const n0 = (v) => (v ? Math.round(v).toLocaleString() : '—');
   const inLeague = (sid) => (owner[sid] != null ? `<div class="who">${teamAvatar(team(owner[sid]))}${tlink(owner[sid])}</div>` : posOk.has(S.dict[sid][1]) ? '<span class="pill good">Free agent</span>' : '<span class="faint">Not used in this league</span>');
   const isFa = (sid) => owner[sid] == null && posOk.has(S.dict[sid][1]);
-  const keep = (r) => S.dict[r.sid] && (f.pos === 'ALL' || S.dict[r.sid][1] === f.pos) && (f.who === 'all' || isFa(r.sid));
+  const keep = (r) => S.dict[r.sid] && posMatches(posChoice(f.pos), S.dict[r.sid][1]) && (f.who === 'all' || isFa(r.sid));
   const who = (sid) => { const d = S.dict[sid]; return `<div class="who">${d[1] === 'DEF' ? '' : headshot(sid)}<div>${playerLink(sid, d[0])}<div class="meta">${posTag(d[1])} ${esc(d[2] || 'FA')}${d[3] ? ` · ${Math.floor(d[3])}` : ''}</div></div></div>`; };
   const all = movers.rankMovers(mv.last);
   const rows = all.filter(keep).slice(0, 40);
@@ -2816,7 +2821,7 @@ function viewMovers() {
       <td>${isFa(r.sid) ? `<button class="btn sm" data-action="addTarget" data-sid="${esc(r.sid)}" ${tset.has(r.sid) || state !== 'own' ? 'disabled' : ''}>${tset.has(r.sid) ? 'Added' : '+ Target'}</button>` : ''}</td>
     </tr>`;
   }).join('');
-  const drops = Object.entries((mv.last && mv.last.d24) || {}).filter(([sid]) => S.dict[sid] && (f.pos === 'ALL' || S.dict[sid][1] === f.pos)).sort((a, b) => b[1] - a[1]).slice(0, 12)
+  const drops = Object.entries((mv.last && mv.last.d24) || {}).filter(([sid]) => S.dict[sid] && posMatches(posChoice(f.pos), S.dict[sid][1])).sort((a, b) => b[1] - a[1]).slice(0, 12)
     .map(([sid, n]) => `<tr><td>${who(sid)}</td><td>${inLeague(sid)}</td><td class="num"><b>${n0(n)}</b></td><td class="num">${n0((mv.last.a24 || {})[sid])}</td><td class="num">${pval(sid).v ? k(pval(sid).v) : '—'}</td></tr>`).join('');
   const sel = (key, opts) => `<select data-movers="${key}">${opts.map(([v, l]) => `<option value="${v}" ${f[key] === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
   const on = !mv.alerts || mv.alerts.on !== false;
@@ -2826,7 +2831,7 @@ function viewMovers() {
     ${mv.err ? `<div class="notice">Couldn't load Sleeper's add counts: ${esc(mv.err)}.${mv.last ? ' Showing the last numbers.' : ''}</div>` : ''}
     <div class="card"><h3>Being added across Sleeper</h3>
       <p class="lede">Every player Sleeper managers added in the last ${movers.RECENT_H} hours, in all leagues, most added first. <b>Pace</b> is his last ${movers.RECENT_H} hours against his own 24-hour average: 1.0x is steady, 8.0x means every add of the day came in the last ${movers.RECENT_H} hours. A player is <b>moving</b> at ${movers.RULE.pace}x or better with at least ${movers.RULE.minAdds.toLocaleString()} adds, inside the top ${movers.RULE.rank}.${faMoving.length ? ` <b>${faMoving.length} free agent${faMoving.length === 1 ? '' : 's'} in your league ${faMoving.length === 1 ? 'is' : 'are'} moving now.</b>` : ''}</p>
-      <div class="row" style="margin-bottom:10px">${sel('who', [['all', 'Everyone'], ['fa', 'Free agents in this league']])}${sel('pos', [['ALL', 'All positions'], ['QB', 'QB'], ['RB', 'RB'], ['WR', 'WR'], ['TE', 'TE']])}
+      <div class="row" style="margin-bottom:10px">${sel('who', [['all', 'Everyone'], ['fa', 'Free agents in this league']])}${sel('pos', posOpts())}
         ${state === 'own' ? `<label class="row small muted"><input type="checkbox" data-action="moversAlerts" ${on ? 'checked' : ''}> Notify me when a free agent in this league starts to move</label>` : `<span class="small muted">Alerts need your own team and a Sleeper login in this Chrome.</span>`}</div>
       <div class="scroll"><table class="t"><thead><tr><th>Player</th><th>In this league</th><th class="num">Adds, ${movers.RECENT_H}h</th><th class="num">Adds, 24h</th><th class="num">Pace</th><th>Last 2 days</th><th class="num">Adds, 7d</th><th class="num">Drops, 24h</th><th class="num">Value</th><th></th></tr></thead>
       <tbody>${body || `<tr><td colspan="10" class="muted">${mv.last ? 'No players match these filters.' : mv.busy ? 'Loading Sleeper\'s add counts…' : 'No add counts yet.'}</td></tr>`}</tbody></table></div>
@@ -2993,7 +2998,8 @@ function viewWaivers() {
   const chosen = new Set(p.drops.map(String));
   const rosterList = me.assets.filter((a) => !chosen.has(a.id)).sort((a, b) => a.v - b.v).map((a) => `<div class="it">${headshot(a.id)}<span class="nm">${esc(a.name)} <span class="muted small">${esc(a.pos)} · ${k(a.v)}</span></span><button class="ibtn" data-action="addDrop" data-sid="${esc(a.id)}" ${locked ? 'disabled' : ''}>+ drop</button></div>`).join('');
   const tset = new Set(p.targets.map((t) => t.id));
-  let fa = freeAgents().filter((x) => wv.pos === 'ALL' || x.pos === wv.pos);
+  const wvBase = ['QB', 'RB', 'WR', 'TE', 'DEF', 'K'];
+  let fa = freeAgents().filter((x) => posMatches(posChoice(wv.pos, wvBase), x.pos));
   const sorters = { value: (a, b) => b.v - a.v, week: (a, b) => b.wk - a.wk, season: (a, b) => b.season - a.season, fp: (a, b) => (a.fpRank ?? 999) - (b.fpRank ?? 999), trend: (a, b) => b.trend - a.trend, rising: (a, b) => b.rising - a.rising };
   fa.sort(sorters[wv.sort] || sorters.value);
   fa = fa.slice(0, 50);
@@ -3005,7 +3011,7 @@ function viewWaivers() {
   const wDay = sleeperWaiverDay(s);
   const nextStart = nextWindowStart((plan() || {}).startCheck, (plan() || {}).giveUpHours || 4, Date.now(), wDay);
   const sortSel = `<select data-wv="sort">${[['value', 'Dynasty value'], ['week', 'This week projection'], ['season', 'Season pts/game'], ['fp', 'FantasyPros rank'], ['trend', 'Trending adds'], ['rising', 'Rising (3-yr projection)']].map(([v, l]) => `<option value="${v}" ${wv.sort === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
-  const posSel = `<select data-wv="pos">${['ALL', 'QB', 'RB', 'WR', 'TE', 'DEF', 'K'].map((v) => `<option ${wv.pos === v ? 'selected' : ''}>${v}</option>`).join('')}</select>`;
+  const posSel = `<select data-wv="pos">${posOpts(wvBase).map(([v, l]) => `<option value="${v}" ${posChoice(wv.pos, wvBase) === v ? 'selected' : ''}>${v === 'ALL' ? 'ALL' : esc(l)}</option>`).join('')}</select>`;
   return `
     <div class="card banner"><div class="art">${icon('moon')}</div><div><b>Overnight waiver claims</b><p>When waivers clear in ${esc(lg.name)} (${esc(lg.waiverType || 'waivers')}, ${wDay == null ? 'daily' : `early ${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][wDay]} morning`}), the vulture adds your top available targets into your drop spots. Leave Chrome open and the computer awake.${run ? '' : ` <b>Next run if armed now: ${esc(when(nextStart))}.</b>`}</p></div>
       <div class="row" style="margin-left:auto"><span class="pill ${run ? 'buy' : 'mid'}">${esc(phase)}</span>${locked ? `<button class="btn danger" data-action="disarm">Disarm</button>` : `<button class="btn primary" data-action="arm">Arm for next waivers</button>`}</div></div>
@@ -3235,10 +3241,10 @@ function viewCompare() {
   <p class="small muted" style="margin-top:8px">NFL starters on waivers in ${esc(A)}: ${free(X.a.qb)}.<br>In ${esc(B)}: ${free(X.b.qb)}.</p></div>`;
 
   // only-in lists
-  const posF = f.pos;
-  const pos = ['ALL', 'QB', 'RB', 'WR', 'TE', 'K', 'DEF'].filter((p2) => p2 === 'ALL' || X.onlyA.some((x) => x.pos === p2) || X.onlyB.some((x) => x.pos === p2));
-  const tabs = pos.map((p2) => `<button class="btn sm${p2 === posF ? ' primary' : ''}" data-action="cmpPos" data-pos="${p2}">${p2 === 'ALL' ? 'All' : p2}</button>`).join('');
-  const filt = (l) => l.filter((x) => posF === 'ALL' || x.pos === posF);
+  const pos = posOpts(['QB', 'RB', 'WR', 'TE', 'K', 'DEF']).filter(([p2]) => p2 === 'ALL' || X.onlyA.some((x) => posMatches(p2, x.pos)) || X.onlyB.some((x) => posMatches(p2, x.pos)));
+  const posF = pos.some(([p2]) => p2 === f.pos) ? f.pos : 'ALL';
+  const tabs = pos.map(([p2, label]) => `<button class="btn sm${p2 === posF ? ' primary' : ''}" data-action="cmpPos" data-pos="${p2}" aria-pressed="${p2 === posF}">${p2 === 'ALL' ? 'All' : esc(label)}</button>`).join('');
+  const filt = (l) => l.filter((x) => posMatches(posF, x.pos));
   const plist = (l) => {
     const rows = filt(l);
     if (!rows.length) return '<p class="muted">None.</p>';
