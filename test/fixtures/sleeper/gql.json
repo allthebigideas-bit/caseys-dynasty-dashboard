@@ -1,77 +1,93 @@
 {
  "trades:1313340828264960001": [
   {
-   "transaction_id": "1395590360465408000",
-   "status": "complete",
-   "type": "trade",
-   "creator": "695752319077273600",
-   "roster_ids": [
-    1,
-    7
-   ],
+   "adds": {
+    "5872": 6,
+    "10219": 9
+   },
    "consenter_ids": [
-    1,
-    7
+    6,
+    9
    ],
-   "created": 1787097180052,
-   "status_updated": 1787098771885,
-   "leg": 1,
-   "adds": null,
-   "drops": null,
-   "draft_picks": [
-    "1,2026,2,7,1",
-    "2,2026,2,7,1",
-    "7,2026,1,1,7",
-    "7,2026,3,1,7"
+   "created": 1796659358444,
+   "creator": "1263661270117134336",
+   "draft_picks": null,
+   "drops": {
+    "5872": 9,
+    "10219": 6
+   },
+   "leg": 13,
+   "roster_ids": [
+    6,
+    9
    ],
-   "waiver_budget": []
+   "status": "complete",
+   "status_updated": 1796661488545,
+   "transaction_id": "1435697043547893760",
+   "type": "trade",
+   "waiver_budget": null
   },
   {
-   "transaction_id": "1402896577072234496",
-   "status": "complete",
-   "type": "trade",
-   "creator": "1263661270117134336",
-   "roster_ids": [
-    2,
-    6
-   ],
-   "consenter_ids": [
-    2,
-    6
-   ],
-   "created": 1788839117833,
-   "status_updated": 1788845362333,
-   "leg": 1,
    "adds": {
-    "2449": 2,
-    "12492": 6
+    "1466": 9
    },
+   "consenter_ids": [
+    3,
+    9
+   ],
+   "created": 1796524777177,
+   "creator": "214251522882539520",
+   "draft_picks": [
+    "3,2027,3,3,9",
+    "8,2027,4,3,9"
+   ],
    "drops": {
-    "2449": 6,
-    "12492": 2
+    "1466": 3
    },
-   "draft_picks": [],
-   "waiver_budget": []
+   "leg": 13,
+   "roster_ids": [
+    3,
+    9
+   ],
+   "status": "complete",
+   "status_updated": 1796527103511,
+   "transaction_id": "1435132568801378304",
+   "type": "trade",
+   "waiver_budget": null
   }
  ],
  "leaguePlayers:1313340828264960001": [
   {
-   "player_id": "10235",
+   "player_id": "10,2027,2",
    "settings": {
-    "otb": 1,
-    "otb_added_at": 1789000000000
+    "otb": 5,
+    "otb_added_at": 1792262304990
    }
   },
   {
-   "player_id": "11603",
+   "player_id": "10213",
    "settings": {
-    "otb": 8,
-    "otb_added_at": 1789100000000
+    "last_substituted_as_starter": 1794618042336,
+    "otb": 9,
+    "otb_added_at": 1793765587310,
+    "waiver_clears_at": 1792258353
    }
   },
   {
-   "player_id": "11370",
-   "settings": {}
+   "player_id": "10219",
+   "settings": {
+    "otb": 6,
+    "otb_added_at": 1796085849233,
+    "waiver_clears_at": 1796830688
+   }
+  },
+  {
+   "player_id": "10229",
+   "settings": {
+    "last_substituted_as_starter": 1793755990374,
+    "otb": 2,
+    "otb_added_at": 1796084366593
+   }
   }
  ]
 }

@@ -106,6 +106,29 @@ Because the sample spreads out from this league, it leans toward dynasty leagues
 
 Newest first. Casey's Dynasty Dashboard started at 2.23.0 as the team version of Waiver Vulture; the older entries are Waiver Vulture's history.
 
+### 2.49.2
+
+- **Every filter has a name for screen readers.** The position, sort, team and owner drop-downs on Roster form, Positional ranks, Rising players, Rookie draft, Waivers, Pickup movers, My trade block and elsewhere were unlabelled; each now announces what it filters.
+- **Accessibility check.** `npm run test:a11y` opens every page in both themes from the recorded test league and runs axe-core on it; GitHub runs it on each push. The only failures left are text contrast (faint labels, the faded projected results), listed in `a11y/baseline.json` so the check fails only if a page gets worse. It needs dev packages (`npm install`, `npx playwright install chromium`); `npm test` and the extension itself still need none.
+- Under the hood: the values sync reaches storage, Sleeper and the value sites only through what it is given, and has a test that runs it end to end with no network.
+
+### 2.49.1
+
+- **Overnight waiver runs re-check the team every tick.** Once a run's window opens, each minute's check asks whether the Sleeper login in this Chrome still owns or co-owns the team, using that minute's rosters. If someone else has logged in, or a co-owner was removed, the run stops, claims nothing more, and the activity log says why.
+- **Co-owners can arm.** Arming now asks the same own-team question with live rosters, so a co-owner's login works. A league record with no owner details is refused; sync with your own team showing to fix it.
+- **Waiver plan edits are saved by the waiver engine.** The Waivers page sends each change to the background and shows the plan it saved, so an edit made during an overnight run can no longer overwrite the run's progress.
+- Under the hood: the waiver engine is built from its dependencies and has tests that drive a run from arming to claim.
+
+### 2.49.0
+
+- **Flex options in the position filters.** Roster form, Rising players, Waivers, Pickup movers and League compare now offer this league's flex slots beside the single positions: a league with a W/R/T flex gets a **W/R/T** choice that shows RBs, WRs and TEs together. Superflex shows as Q/W/R/T, a WR/RB flex as W/R, a WR/TE flex as W/T. Each league sees only the flex types it starts.
+
+### 2.48.2
+
+- **Housekeeping, nothing you'll see.** The background no longer answers eight messages nothing sends (one of them could save leagues without owner details, a way around the own-team check). The never-used notes seeding, `listLeagues` and two helpers only those messages used are gone.
+- **Timeouts.** The add-count requests (player panels, Waivers, Pickup movers) and the Sleeper-wide sample give up after 25 seconds instead of waiting forever. The full player list gets 40 seconds, since it is several MB.
+- **One list of per-login data.** The dashboard now takes the keys each login keeps for itself from the same list the background uses, and mover alert settings joined that list.
+
 ### 2.48.1
 
 - **Season table says what its order means.** The table still opens in order of playoff chances, so the dashed line is the projected playoff cut. The first column is now headed **Now**: each team's place in the standings today (record, then points for), green while it holds a playoff spot. A line under the title says what the rows are ordered by and what the dashed line marks, and the line no longer shows when the order is reversed.

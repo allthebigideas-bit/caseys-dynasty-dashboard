@@ -1,16 +1,18 @@
 // Service worker: message router, alarms, network rules,
 // and the dossier's background watcher.
 
-import { store, log, normName, bestMatch, notify } from './lib/util.js';
+import { store, log, notify } from './lib/util.js';
 import { swapAccount } from './lib/accounts.js';
 import * as sleeper from './lib/sleeper.js';
-import * as engine from './lib/engine.js';
+import { createEngine } from './lib/engine.js';
+import { networkSleeper } from './lib/sleeper-port.js';
 import * as alerts from './lib/alerts.js';
 import * as movers from './lib/movers.js';
 import { ownTeam } from './lib/ownteam.js';
 
+const engine = createEngine({ store, sleeper: networkSleeper, alarms: chrome.alarms, power: chrome.power, notify });
+
 const DOSSIER = 'dossier/dossier.html';
-const WAIVERS = 'dossier/dossier.html#waivers';
 const MOVERS = 'dossier/dossier.html#movers';
 
 // Sleeper's GraphQL endpoint expects requests to come from sleeper.com.
@@ -118,73 +120,6 @@ const handlers = {
     return r;
   },
 
-  async fpImport({ source }) {
-    if (!source || !Array.isArray(source.players) || !source.players.length) return { ok: false, error: 'No players found on this page.' };
-    await store.update('rankings', (r) => {
-      r[source.key] = { ...source, importedAt: Date.now() };
-      return r;
-    }, {});
-    await log('info', 'FantasyPros', `Imported ${source.players.length} players from ${source.label}.`);
-    return { ok: true, count: source.players.length };
-  },
-
-  async loadLeagues({ sleeperUsername }) {
-    const errors = [];
-    const found = {};
-    const sAuth = await sleeper.getAuth();
-    if (sAuth.userId || sleeperUsername) {
-      try {
-        const dict = await sleeper.playersDict();
-        for (const lg of await sleeper.myLeagues(sleeperUsername)) {
-          lg.rosterPlayers = lg.rosterPlayers.map((id) => {
-            const d = dict[id];
-            return d ? { id, name: d[0], pos: d[1], team: d[2] } : { id, name: id, pos: '', team: '' };
-          });
-          found[lg.uid] = lg;
-        }
-      } catch (e) {
-        errors.push(`Sleeper: ${e.message}`);
-      }
-    }
-    if (!errors.length) await store.set('leagues', found);
-    if (sleeperUsername) {
-      const s = await store.get('settings', {});
-      s.sleeperUsername = sleeperUsername;
-      await store.set('settings', s);
-    }
-    return { ok: true, count: Object.keys(found).length, errors };
-  },
-
-  async leagueRostered({ uid }) {
-    const leagues = await store.get('leagues', {});
-    const lg = leagues[uid];
-    if (!lg) throw new Error('Unknown league');
-    const dict = await sleeper.playersDict();
-    const rosters = await sleeper.leagueRosters(lg.leagueId);
-    const out = [];
-    for (const r of rosters) for (const id of r.players || []) {
-      const d = dict[id];
-      if (d) out.push({ id, name: d[0], pos: d[1], team: d[2] });
-    }
-    return { players: out };
-  },
-
-  async resolveTarget({ target }) {
-    const list = sleeper.dictToList(await sleeper.playersDict());
-    return { match: bestMatch(target, list) || null };
-  },
-
-  async searchPlayers({ q }) {
-    const n = normName(q);
-    const list = sleeper.dictToList(await sleeper.playersDict()).filter((p) => normName(p.name).includes(n));
-    list.sort((a, b) => (normName(a.name).startsWith(n) ? 0 : 1) - (normName(b.name).startsWith(n) ? 0 : 1));
-    return { players: list.slice(0, 15) };
-  },
-
-  async sleeperTest({ leagueId }) {
-    return sleeper.testConnection(leagueId);
-  },
-
   async arm({ uid, now }) {
     return engine.arm(uid, { now: !!now });
   },
@@ -198,18 +133,12 @@ const handlers = {
     return { actions: await engine.dryRun(uid) };
   },
 
-  async clearLog() {
-    await store.set('log', []);
-    return { ok: true };
+  async savePlan({ uid, plan }) {
+    return { plan: await engine.savePlan(uid, plan) };
   },
 
   async watchNow() {
     return { result: await alerts.check() };
-  },
-
-  async open({ page }) {
-    await openPage(page === 'waivers' ? WAIVERS : DOSSIER);
-    return { ok: true };
   },
 };
 
