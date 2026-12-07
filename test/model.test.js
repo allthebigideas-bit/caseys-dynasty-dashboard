@@ -100,3 +100,12 @@ test('model: a trade is snapshotted once', async () => {
   const again = model(raw, { snaps: first.snapUpdates });
   assert.deepEqual(again.snapUpdates, {}, 'a trade already snapshotted is not returned again');
 });
+
+test('model: the trade block leaves out a pick its lister has since traded away', async () => {
+  const listed = gql[`leaguePlayers:${leagueId}`];
+  const stale = listed.find((p) => p.player_id === '10,2027,2'); // roster 5 listed it, then traded it to roster 6
+  assert.equal(stale.settings.otb, 5);
+  const m = model(await rawFor());
+  assert.deepEqual(m.block.map((b) => [b.rid, b.id]), [[6, '10219'], [2, '10229'], [9, '10213']], 'newest listing first');
+  assert.ok(!m.block.some((b) => b.kind === 'pick'));
+});

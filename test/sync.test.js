@@ -75,7 +75,7 @@ test('sync: the trade block loads whoever the viewed team is', async () => {
   const { sync } = setup({ settings: { leagueId, teamUserId: rivalId } });
   const raw = await sync.syncLeague();
   assert.equal(raw.block.ok, true);
-  assert.deepEqual(raw.block.items.map((p) => p.settings.otb).sort(), [1, 8]);
+  assert.deepEqual(raw.block.items.map((p) => p.player_id), gql[`leaguePlayers:${leagueId}`].map((p) => p.player_id));
 });
 
 test('sync: the own team\'s league is registered for waivers', async () => {
