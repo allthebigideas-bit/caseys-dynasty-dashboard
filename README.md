@@ -106,6 +106,12 @@ Because the sample spreads out from this league, it leans toward dynasty leagues
 
 Newest first. Casey's Dynasty Dashboard started at 2.23.0 as the team version of Waiver Vulture; the older entries are Waiver Vulture's history.
 
+### 2.48.2
+
+- **Housekeeping, nothing you'll see.** The background no longer answers eight messages nothing sends (one of them could save leagues without owner details, a way around the own-team check). The never-used notes seeding, `listLeagues` and two helpers only those messages used are gone.
+- **Timeouts.** The add-count requests (player panels, Waivers, Pickup movers) and the Sleeper-wide sample give up after 25 seconds instead of waiting forever. The full player list gets 40 seconds, since it is several MB.
+- **One list of per-login data.** The dashboard now takes the keys each login keeps for itself from the same list the background uses, and mover alert settings joined that list.
+
 ### 2.48.1
 
 - **Season table says what its order means.** The table still opens in order of playoff chances, so the dashed line is the projected playoff cut. The first column is now headed **Now**: each team's place in the standings today (record, then points for), green while it holds a playoff spot. A line under the title says what the rows are ordered by and what the dashed line marks, and the line no longer shows when the order is reversed.

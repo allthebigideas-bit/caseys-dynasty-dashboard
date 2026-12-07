@@ -40,3 +40,12 @@ test('swapAccount: same account or no new account changes nothing', async () => 
   await swapAccount('A', null, st);
   assert.deepEqual(st.mem, { notes: { 1: 'x' } });
 });
+
+test('swapAccount: mover alert settings follow the login', async () => {
+  const st = fakeStorage({ 'movers:alerts': { on: false }, 'movers:last': { at: 1 } });
+  await swapAccount('A', 'B', st);
+  assert.equal(st.mem['movers:alerts'], undefined, 'B starts with alerts as they come');
+  assert.deepEqual(st.mem['movers:last'], { at: 1 }, "Sleeper's add counts are the same for everyone");
+  await swapAccount('B', 'A', st);
+  assert.deepEqual(st.mem['movers:alerts'], { on: false }, "A's choice comes back");
+});

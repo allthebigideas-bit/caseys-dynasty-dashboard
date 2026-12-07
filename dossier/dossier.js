@@ -16,6 +16,8 @@ import { quickRefresh } from '../lib/alerts.js';
 import { gqlTrades, gqlLeaguePlayers, leagueRosters } from '../lib/sleeper.js';
 import { fetchLeague, compareLeagues } from '../lib/compare.js';
 import * as movers from '../lib/movers.js';
+import { PER_ACCOUNT } from '../lib/accounts.js';
+import { fetchJSON } from '../lib/net.js';
 import { chromeStore } from '../lib/store.js';
 import { teamStats, quarter } from '../lib/wide.js';
 import { buildGameDay, loadGameDay, pairings, standings, weekSpan, anyLive, liveStandings, liveWeek } from '../lib/gameday.js';
@@ -180,12 +182,6 @@ document.addEventListener('click', (e) => {
 }, true);
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeCrestMenu(); });
 
-const SEED_NOTE = {
-  name: '',
-  text: '',
-  tags: ['avoid', 'public', 'hard'],
-};
-
 async function rebuild() {
   S.buildError = null;
   if (!S.raw || !S.book) { S.model = null; return; }
@@ -196,19 +192,6 @@ async function rebuild() {
   });
   try {
     S.model = buildModel(S.raw, ctx());
-    // One-time: seed notes (none in this copy).
-    // Only for the original owner's account (a copy given to someone else starts with no notes).
-    const meName = ((S.model.teams.find((x) => x.isMe) || {}).name || '').toLowerCase();
-    if (!S.cfg.notesSeeded && true) S.cfg = await sync.saveSettings({ notesSeeded: true });
-    if (!S.cfg.notesSeeded) {
-      const t = S.model.teams.find((x) => x.name.toLowerCase() === SEED_NOTE.name);
-      if (t && !S.notes[t.userId]) {
-        S.notes[t.userId] = { text: SEED_NOTE.text, tags: SEED_NOTE.tags, at: Date.now(), name: t.name };
-        await chrome.storage.local.set({ notes: S.notes });
-        S.model = buildModel(S.raw, ctx());
-      }
-      S.cfg = await sync.saveSettings({ notesSeeded: true });
-    }
   } catch (e) {
     console.error(e);
     S.model = null;
@@ -2868,10 +2851,8 @@ async function wideLoad() {
   try {
     const kept = await chromeStore.get('wide:data', null);
     if (kept && Date.now() - kept.at < 12 * 3600e3) { w.data = kept.data; w.at = kept.at; } else {
-      const r = await fetch(WIDE_URL, { cache: 'no-store' });
-      if (r.status === 404) throw new Error('not published yet');
-      if (!r.ok) throw new Error(`GitHub ${r.status}`);
-      w.data = await r.json(); w.at = Date.now();
+      try { w.data = await fetchJSON(WIDE_URL); } catch (e) { throw e.status === 404 ? new Error('not published yet') : e; }
+      w.at = Date.now();
       await chromeStore.set('wide:data', { at: w.at, data: w.data });
     }
     w.err = null;
@@ -4701,9 +4682,8 @@ async function loadTrend() {
   if (S.trendBusy) return;
   S.trendBusy = true;
   const get = async (kind, hrs) => {
-    const r = await fetch(`https://api.sleeper.app/v1/players/nfl/trending/${kind}?lookback_hours=${hrs}&limit=500`);
-    if (!r.ok) throw new Error(`Sleeper ${r.status}`);
-    return Object.fromEntries(((await r.json()) || []).map((x) => [x.player_id, x.count]));
+    const arr = await fetchJSON(movers.trendingUrl(kind, hrs, 500));
+    return Object.fromEntries((arr || []).map((x) => [x.player_id, x.count]));
   };
   try {
     const [a24, d24, a7, d7] = await Promise.all([get('add', 24), get('drop', 24), get('add', 168), get('drop', 168)]);
@@ -5164,8 +5144,7 @@ const actions = {
   async loadTrending(el) {
     el.disabled = true;
     try {
-      const r = await fetch('https://api.sleeper.app/v1/players/nfl/trending/add?lookback_hours=24&limit=150');
-      const arr = await r.json();
+      const arr = await fetchJSON(movers.trendingUrl('add', 24, 150));
       S.trending = Object.fromEntries((arr || []).map((x) => [x.player_id, x.count]));
       S.ui.wv.sort = 'trend';
     } catch (e) {
@@ -5337,6 +5316,20 @@ function fitTreeFull() {
 }
 window.addEventListener('hashchange', () => { S.ui.drawer = null; const r = route(); if (r.page === 'tree' && r.id) S.ui.tree.view = 'tree'; render(); window.scrollTo(0, 0); });
 
+// Where the dashboard keeps each per-login key. The keys themselves are listed
+// once, in lib/accounts.js; a key added there with no entry here logs a warning.
+const PER_LOGIN_STATE = {
+  notes: (v) => { S.notes = v || {}; },
+  briefDone: (v) => { S.briefDone = v || {}; },
+  'alerts:feed': (v) => { S.feed = v || []; },
+  'alerts:seen': () => {}, // the background's own bookkeeping
+  plans: (v) => { S.plans = v || {}; },
+  blockExtra: (v) => { S.blockExtra = v || []; },
+  'draft:stars': (v) => { S.draftStars = v || {}; },
+  'draft:board': (v) => { S.draftBoard = v || null; },
+  'movers:alerts': (v) => { S.movers.alerts = v || null; },
+};
+
 chrome.storage.onChanged.addListener((ch, area) => {
   if (area !== 'local') return;
   if (ch.settings && ch.settings.newValue) {
@@ -5355,20 +5348,14 @@ chrome.storage.onChanged.addListener((ch, area) => {
   // Saving your own note lands here too; only rebuild when the notes really differ.
   const same = (a, b) => JSON.stringify(a || {}) === JSON.stringify(b || {});
   const swapped = (ch.notes && !same(ch.notes.newValue, S.notes)) || (ch.briefDone && !same(ch.briefDone.newValue, S.briefDone));
-  if (ch.notes) S.notes = ch.notes.newValue || {};
-  if (ch.briefDone) S.briefDone = ch.briefDone.newValue || {};
-  if (ch.blockExtra) S.blockExtra = ch.blockExtra.newValue || [];
-  if (ch['draft:stars']) S.draftStars = ch['draft:stars'].newValue || {};
-  if (ch['draft:board']) S.draftBoard = ch['draft:board'].newValue || null;
+  // Every per-login key (the one list in lib/accounts.js) lands in its place in S.
+  for (const key of PER_ACCOUNT) if (ch[key]) (PER_LOGIN_STATE[key] || (() => console.warn('[CDD] no dashboard state for per-login key', key)))(ch[key].newValue);
   if (swapped && !S.syncing && S.raw) rebuild().then(render);
-  if (ch['alerts:feed']) S.feed = ch['alerts:feed'].newValue || [];
-  if (ch['movers:last'] || ch['movers:hist'] || ch['movers:alerts']) {
+  if (ch['movers:last'] || ch['movers:hist']) {
     if (ch['movers:last']) S.movers.last = ch['movers:last'].newValue || null;
     if (ch['movers:hist']) S.movers.hist = ch['movers:hist'].newValue || [];
-    if (ch['movers:alerts']) S.movers.alerts = ch['movers:alerts'].newValue || null;
     if (ch['movers:last'] && route().page === 'movers' && S.model) render();
   }
-  if (ch.plans) S.plans = ch.plans.newValue || {};
   if (ch.log) S.log = ch.log.newValue || [];
   if (ch.plans || (ch.log && route().page === 'waivers')) { renderSide(); renderTop(); if (route().page === 'waivers') render(); }
   // The background watcher refreshed rosters, picks and offers (e.g. after a trade).
