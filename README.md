@@ -106,6 +106,12 @@ Because the sample spreads out from this league, it leans toward dynasty leagues
 
 Newest first. Casey's Dynasty Dashboard started at 2.23.0 as the team version of Waiver Vulture; the older entries are Waiver Vulture's history.
 
+### 2.49.2
+
+- **Every filter has a name for screen readers.** The position, sort, team and owner drop-downs on Roster form, Positional ranks, Rising players, Rookie draft, Waivers, Pickup movers, My trade block and elsewhere were unlabelled; each now announces what it filters.
+- **Accessibility check.** `npm run test:a11y` opens every page in both themes from the recorded test league and runs axe-core on it; GitHub runs it on each push. The only failures left are text contrast (faint labels, the faded projected results), listed in `a11y/baseline.json` so the check fails only if a page gets worse. It needs dev packages (`npm install`, `npx playwright install chromium`); `npm test` and the extension itself still need none.
+- Under the hood: the values sync reaches storage, Sleeper and the value sites only through what it is given, and has a test that runs it end to end with no network.
+
 ### 2.49.1
 
 - **Overnight waiver runs re-check the team every tick.** Once a run's window opens, each minute's check asks whether the Sleeper login in this Chrome still owns or co-owns the team, using that minute's rosters. If someone else has logged in, or a co-owner was removed, the run stops, claims nothing more, and the activity log says why.

@@ -1,1 +1,86 @@
-{}
+{
+ "light #overview": [
+  "color-contrast"
+ ],
+ "light #season": [
+  "color-contrast"
+ ],
+ "light #gameday": [
+  "color-contrast"
+ ],
+ "light #managers": [
+  "color-contrast"
+ ],
+ "light #manager/1": [
+  "color-contrast"
+ ],
+ "light #summary": [
+  "color-contrast"
+ ],
+ "light #trades": [
+  "color-contrast"
+ ],
+ "light #form": [
+  "color-contrast"
+ ],
+ "light #positions": [
+  "color-contrast"
+ ],
+ "light #draft": [
+  "color-contrast"
+ ],
+ "light #movers": [
+  "color-contrast"
+ ],
+ "light #picks": [
+  "color-contrast"
+ ],
+ "light #lopsided": [
+  "color-contrast"
+ ],
+ "light #branches": [
+  "color-contrast"
+ ],
+ "light #compare": [
+  "color-contrast"
+ ],
+ "dark #season": [
+  "color-contrast"
+ ],
+ "dark #gameday": [
+  "color-contrast"
+ ],
+ "dark #managers": [
+  "color-contrast"
+ ],
+ "dark #manager/1": [
+  "color-contrast"
+ ],
+ "dark #summary": [
+  "color-contrast"
+ ],
+ "dark #trades": [
+  "color-contrast"
+ ],
+ "dark #form": [
+  "color-contrast"
+ ],
+ "dark #draft": [
+  "color-contrast"
+ ],
+ "dark #movers": [
+  "color-contrast"
+ ],
+ "dark #picks": [
+  "color-contrast"
+ ],
+ "dark #lopsided": [
+  "color-contrast"
+ ],
+ "dark #branches": [
+  "color-contrast"
+ ],
+ "dark #compare": [
+  "color-contrast"
+ ]
+}
