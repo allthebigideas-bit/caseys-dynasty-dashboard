@@ -384,6 +384,9 @@ table.t .num { text-align: right; }
 table.t tr.me td { background: rgb(var(--accent-rgb) / .07); }
 /* pickup movers: a player whose adds are speeding up */
 table.t tr.mv-on td:first-child { box-shadow: inset 3px 0 0 var(--green); }
+/* Sleeper-wide study tables */
+table.wide-t td { padding-top: 7px; padding-bottom: 7px; }
+table.wide-t .bar { height: 7px; }
 table.t th.sortable { cursor: pointer; }
 table.t th.sortable.on { color: var(--violet-2); }
 .scroll { overflow-x: auto; }

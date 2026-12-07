@@ -13,10 +13,11 @@ import { mockDraft } from '../lib/mock.js';
 import { normName, store, nextWindowStart, sleeperWaiverDay } from '../lib/util.js';
 import { ownTeam } from '../lib/ownteam.js';
 import { quickRefresh } from '../lib/alerts.js';
-import { gqlTrades, gqlLeaguePlayers } from '../lib/sleeper.js';
+import { gqlTrades, gqlLeaguePlayers, leagueRosters } from '../lib/sleeper.js';
 import { fetchLeague, compareLeagues } from '../lib/compare.js';
 import * as movers from '../lib/movers.js';
 import { chromeStore } from '../lib/store.js';
+import { teamStats, quarter } from '../lib/wide.js';
 import { buildGameDay, loadGameDay, pairings, standings, weekSpan, anyLive, liveStandings, liveWeek } from '../lib/gameday.js';
 import { gameDayHtml } from './gameday-view.js';
 
@@ -32,6 +33,7 @@ const S = {
   ui: { season: { key: 'playoffOdds', dir: -1 }, wk: { min: 0.1, pos: 'ALL' }, form: { rid: null, pos: 'ALL', sort: 'form' }, inc: { rid: 'all', from: '', to: '', status: 'all', sort: 'date', open: null }, boardEdit: false, sum: { key: 'posture', dir: -1 }, history: false, open: { managers: false, trades: true }, q: '', results: [], drawer: null, wv: { sort: 'value', pos: 'ALL', msg: '' }, movers: { who: 'all', pos: 'ALL' }, rising: { pos: 'ALL', need: false, owner: 'all', sort: 'next3' }, posr: { mode: 'dyn', sort: 'avg', focus: 'RB', owner: 'all' }, cmp: { uid: null, lid: null, pos: 'ALL' }, dealTab: {}, tree: { zoom: 'fit', side: 'both', orient: 'auto', autoOrient: null, stacked: false, for: null, view: 'tree', kind: 'all', mgr: 'all', asset: 'all', sort: 'gen', depth: '0', open: {}, closed: {} }, lop: { key: 'gap', dir: -1 }, brs: { key: 'br', dir: -1 }, feedOpen: false },
   trending: null,
   movers: { last: null, hist: [], alerts: null, busy: false, err: null },
+  wide: { data: null, at: 0, prev: null, prevFor: null, busy: false, err: null, failAt: 0 },
   gd: { week: null, rid: null, forMe: null, data: {}, busy: false, err: null, failAt: 0, timer: null, sort: 'proj', dir: -1, season: null },
   pick: { q: '', leagues: null, leagueId: '', teams: null, teamUserId: '', busy: false, error: '', auto: false },
 };
@@ -321,6 +323,7 @@ const PAGE_ART = {
   block: ['pa-duds', 'Up for grabs', 'My trade block', 'flip'],
   picks: ['pa-board', 'Future capital', 'Picks', 'flip'],
   market: ['pa-b5', 'Risers and fallers', 'Market'],
+  wide: ['pa-grades', 'What wins, across Sleeper', 'Sleeper-wide', 'flip'],
 };
 function pageArt(page) {
   const a = PAGE_ART[page];
@@ -334,7 +337,7 @@ function route() {
   const h = (location.hash || '#overview').slice(1).split('/');
   return { page: h[0] || 'overview', id: h[1] || null };
 }
-const PAGE_NAMES = { gameday: 'Game day', valuetime: 'Value over time', ledger: 'Team ledger', season: 'Season table', form: 'Roster form', block: 'My trade block', draft: 'Rookie draft', overview: 'Overview', summary: 'Trade summary', managers: 'Managers', manager: 'Managers', trades: 'Trades', demand: 'Demand', rising: 'Rising players', movers: 'Pickup movers', positions: 'Positional ranks', startsit: 'Start/Sit', waivers: 'Waivers', picks: 'Picks', compare: 'League compare', tree: 'Trade trees', lopsided: 'Most lopsided trades', branches: 'Most branching trades', market: 'Market', settings: 'Settings' };
+const PAGE_NAMES = { gameday: 'Game day', valuetime: 'Value over time', ledger: 'Team ledger', season: 'Season table', form: 'Roster form', block: 'My trade block', draft: 'Rookie draft', overview: 'Overview', summary: 'Trade summary', managers: 'Managers', manager: 'Managers', trades: 'Trades', demand: 'Demand', rising: 'Rising players', movers: 'Pickup movers', positions: 'Positional ranks', startsit: 'Start/Sit', waivers: 'Waivers', picks: 'Picks', compare: 'League compare', tree: 'Trade trees', lopsided: 'Most lopsided trades', branches: 'Most branching trades', market: 'Market', wide: 'Sleeper-wide', settings: 'Settings' };
 
 
 // Sidebar league switcher: every league the login is in this season. Picking one
@@ -406,6 +409,7 @@ function renderSide() {
       ${item('#tree', 'trend', 'Trade trees', r.page === 'tree' || r.page === 'lopsided' || r.page === 'branches')}
       ${item('#compare', 'users', 'League compare', r.page === 'compare')}
       ${item('#market', 'chart', 'Market', r.page === 'market')}
+      ${item('#wide', 'chart', 'Sleeper-wide', r.page === 'wide')}
       ${item('#settings', 'gear', 'Settings', r.page === 'settings')}
     </nav>
     <div class="side-card">
@@ -487,6 +491,7 @@ function render() {
       case 'movers': html = viewMovers(); break;
       case 'picks': html = viewPicks(); break;
       case 'compare': html = viewCompare(); break;
+      case 'wide': html = viewWide(); break;
       case 'tree': html = viewTreePage(r.id); break;
       case 'lopsided': html = viewLopsided(); break;
       case 'branches': html = viewBranches(); break;
@@ -2843,6 +2848,120 @@ function viewMovers() {
       <div class="scroll"><table class="t"><thead><tr><th>Player</th><th>In this league</th><th class="num">Drops, 24h</th><th class="num">Adds, 24h</th><th class="num">Value</th></tr></thead><tbody>${drops || '<tr><td colspan="5" class="muted">Nothing yet.</td></tr>'}</tbody></table></div>
     </div>`;
 }
+
+// ---- Sleeper-wide (what a sample of finished league seasons says) ----------------------------
+
+// The summary the nightly job publishes (scripts/sleeper-wide, lib/wide.js).
+const WIDE_URL = 'https://raw.githubusercontent.com/allthebigideas-bit/caseys-dynasty-dashboard/sleeper-wide-data/sleeper-wide.json';
+const WIDE_MIN = 30; // teams a group needs before its numbers are shown
+
+// Load the summary (kept for 12 hours) and last season's rosters for this league.
+async function wideLoad() {
+  const w = S.wide;
+  if (w.busy) return;
+  w.busy = true;
+  try {
+    const kept = await chromeStore.get('wide:data', null);
+    if (kept && Date.now() - kept.at < 12 * 3600e3) { w.data = kept.data; w.at = kept.at; } else {
+      const r = await fetch(WIDE_URL, { cache: 'no-store' });
+      if (r.status === 404) throw new Error('not published yet');
+      if (!r.ok) throw new Error(`GitHub ${r.status}`);
+      w.data = await r.json(); w.at = Date.now();
+      await chromeStore.set('wide:data', { at: w.at, data: w.data });
+    }
+    w.err = null;
+  } catch (e) {
+    w.err = e.message; w.failAt = Date.now();
+    const kept = await chromeStore.get('wide:data', null).catch(() => null);
+    if (kept) { w.data = kept.data; w.at = kept.at; }
+  }
+  const L = S.raw.league;
+  if (w.prevFor !== L.league_id) {
+    w.prevFor = L.league_id; w.prev = null;
+    if (L.previous_league_id && L.previous_league_id !== '0') {
+      try { w.prev = await leagueRosters(L.previous_league_id); } catch { /* shown as unknown */ }
+    }
+  }
+  w.busy = false;
+  if (route().page === 'wide') render();
+}
+
+function viewWide() {
+  const w = S.wide, d = w.data, m = S.model;
+  const due = (!d && !w.err) || (d && Date.now() - w.at > 12 * 3600e3) || w.prevFor !== S.raw.league.league_id;
+  if (due && !w.busy && Date.now() - w.failAt > 60e3) wideLoad();
+  const head = (extra = '') => `<div class="sec-h"><h2>Sleeper-wide</h2><span class="muted small">${extra}</span></div>`;
+  if (!d) {
+    return head() + (w.err
+      ? `<div class="card"><h3>No sample yet</h3><p class="muted">${w.err === 'not published yet' ? 'A nightly job builds the sample of finished Sleeper league seasons this page reads. It has not published one yet; the first appears the night after the job is switched on.' : `Couldn't load the sample: ${esc(w.err)}.`}</p></div>`
+      : '<div class="card"><p class="muted">Loading the sample…</p></div>');
+  }
+  const p1 = (v) => (v == null ? '—' : `${(v * 100).toFixed(1)}%`);
+  const ok = (g) => g && g.n >= WIDE_MIN;
+  const few = '<p class="muted small">Not enough league seasons in the sample for this yet.</p>';
+  const me = teamStats(S.raw.league, S.raw.rosters, S.raw.users, w.prev, S.raw.txns);
+  const mine = me.find((r) => r.rid === m.me);
+  const nT = me.length;
+  const isDyn = (S.raw.league.settings || {}).type === 2;
+
+  // Two or four groups side by side: win rate, playoff rate and one more column.
+  const groupTable = (groups, extraH, extraTd) => `<table class="t wide-t"><thead><tr><th></th><th class="num">Win rate</th><th></th><th class="num">Made playoffs</th><th class="num">${extraH}</th><th class="num">Teams</th></tr></thead><tbody>${groups.map((g) => `<tr><td>${esc(g.label)}</td><td class="num"><b>${ok(g) ? p1(g.winPct) : '—'}</b></td><td style="width:26%">${ok(g) ? bar((g.winPct - 0.3) / 0.4, g.winPct >= 0.5 ? 'green' : 'orange') : ''}</td><td class="num">${ok(g) ? p1(g.playoff) : '—'}</td><td class="num">${ok(g) ? extraTd(g) : '—'}</td><td class="num faint">${g.n.toLocaleString()}</td></tr>`).join('')}</tbody></table>`;
+  // One row per rank or slot: share that finished in the top half.
+  const rankTable = (rows, key, label, mark = () => false) => `<table class="t wide-t"><thead><tr><th>${label}</th><th class="num">Finished top half</th><th></th><th class="num">Win rate</th><th class="num">Teams</th></tr></thead><tbody>${rows.map((g) => `<tr class="${mark(g[key]) ? 'me' : ''}"><td>${ordinal(g[key])}</td><td class="num"><b>${ok(g) ? p1(g.topHalf) : '—'}</b></td><td style="width:34%">${ok(g) ? bar(g.topHalf, g.topHalf >= 0.5 ? 'green' : 'orange') : ''}</td><td class="num">${ok(g) ? p1(g.winPct) : '—'}</td><td class="num faint">${g.n.toLocaleString()}</td></tr>`).join('')}</tbody></table>`;
+  const pair = (rows, ranksIn) => { const g = rows.filter((x) => ranksIn.includes(x.rank)); const n = g.reduce((a, x) => a + x.n, 0); return n >= WIDE_MIN ? g.reduce((a, x) => a + x.topHalf * x.n, 0) / n : null; };
+
+  const [cm, others] = d.commish;
+  const commishIn = me.filter((r) => r.commish).map((r) => `${esc(tname(r.rid))} (${ordinal(r.standing)})`);
+  const act = d.activity, lin = d.lineups, sch = d.schedule;
+  const ny = isDyn ? d.nextYear.dynasty : d.nextYear.redraft;
+  const mid = pair(ny, [7, 8]), low = pair(ny, [11, 12]);
+  const slotsOk = d.draftSlot.some(ok);
+
+  const leagueRows = [...me].sort((a, b) => a.standing - b.standing).map((r) => {
+    const t = team(r.rid), luck = r.pfRank - r.standing;
+    const prevG = r.prev && r.prev <= 12 ? ny[r.prev - 1] : null;
+    return `<tr class="${t.isMe ? 'me' : ''}"><td class="num">${r.standing}</td><td><div class="who">${teamAvatar(t)}${tlink(r.rid)}${r.commish ? ' <span class="pill">commish</span>' : ''}</div></td>
+      <td class="num">${r.w}-${r.l}${r.t ? `-${r.t}` : ''}</td><td class="num">${ordinal(r.pfRank)}</td>
+      <td class="num"><b class="${luck > 0 ? 'up' : luck < 0 ? 'down' : ''}">${luck > 0 ? `+${luck}` : luck}</b></td>
+      <td class="num">${ordinal(r.paRank)}</td>
+      <td class="num">${r.pickups}${r.pickupRank ? ` <span class="faint small">Q${quarter(r.pickupRank, nT)}</span>` : ''}</td><td class="num">${r.trades}</td>
+      <td class="num">${r.eff != null ? p1(r.eff) : '—'}</td>
+      <td class="num">${r.prev ? ordinal(r.prev) : '—'}</td><td class="num">${ok(prevG) ? p1(prevG.topHalf) : '—'}</td></tr>`;
+  }).join('');
+  const when = d.at ? dateStr(new Date(d.at).getTime()) : '';
+  const c = d.counts;
+  const mix = Object.entries(c.byType || {}).sort((a, b) => b[1] - a[1]).map(([k2, v]) => `${v.toLocaleString()} ${k2}`).join(', ');
+
+  return head(`${c.leagues.toLocaleString()} league seasons · ${c.teams.toLocaleString()} teams · sample of ${esc(when)}`) + `
+    ${w.err ? `<div class="notice">Couldn't refresh the sample (${esc(w.err)}). Showing the last one.</div>` : ''}
+    <div class="card"><h3>What this is</h3><p class="lede">Finished regular seasons from Sleeper leagues of 8 to 14 teams (${esc(mix)}; seasons ${Object.keys(c.bySeason || {}).join(' and ')}), gathered a little more each night. The sample grows outward from this league's managers and their other leagues, so it leans toward dynasty and toward people who play a lot. These are averages, and they show what goes with winning, not what causes it: a busy manager and a winning one may simply be the same engaged person.</p></div>
+    <div class="two" style="margin-top:14px">
+      <div class="card"><h3>Commissioners</h3>
+        <p class="lede">${ok(cm) && ok(others) ? `Commissioners win <b>${p1(cm.winPct)}</b> of their games and make the playoffs <b>${p1(cm.playoff)}</b> of the time; everyone else, ${p1(others.winPct)} and ${p1(others.playoff)}. They also make ${cm.pickups > others.pickups ? 'more' : 'fewer'} pickups (${cm.pickups} a season against ${others.pickups}) and ${cm.trades > others.trades ? 'more' : 'fewer'} trades (${cm.trades} against ${others.trades}).` : 'Do the people who run leagues win more?'}</p>
+        ${groupTable(d.commish, 'Pickups', (g) => g.pickups)}
+        <p class="small muted" style="margin:10px 0 0">In this league: ${commishIn.length ? commishIn.join(', ') : 'no commissioner owns a team'}.</p></div>
+      <div class="card"><h3>Pickups</h3>
+        <p class="lede">${ok(act[0]) && ok(act[3]) ? `Teams are grouped by how many players they added off waivers and free agency, within their own league. The most active quarter (about ${act[0].pickups} pickups a season) makes the playoffs <b>${p1(act[0].playoff)}</b> of the time; the least active quarter (about ${act[3].pickups}), <b>${p1(act[3].playoff)}</b>.` : 'Teams grouped by how many players they added off waivers and free agency, within their own league.'}${mine && mine.pickupRank ? ` You have made ${mine.pickups} this season, ${ordinal(mine.pickupRank)} most of ${nT}.` : ''}</p>
+        ${groupTable(act, 'Pickups', (g) => g.pickups)}</div>
+      <div class="card"><h3>Setting lineups</h3>
+        <p class="lede">${ok(lin[0]) && ok(lin[3]) ? `Teams are grouped by the share of their best-possible points they actually started. The best quarter (${p1(lin[0].eff)} of their maximum) makes the playoffs <b>${p1(lin[0].playoff)}</b> of the time; the worst (${p1(lin[3].eff)}), <b>${p1(lin[3].playoff)}</b>.` : 'Teams grouped by the share of their best-possible points they actually started.'}${mine && mine.eff != null ? ` You are at ${p1(mine.eff)}${mine.effRank ? `, ${ordinal(mine.effRank)} of ${nT}` : ''}.` : ''}</p>
+        ${groupTable(lin, 'Of maximum', (g) => p1(g.eff))}</div>
+      <div class="card"><h3>How much the schedule decides</h3>
+        <p class="lede">${sch.topScorersOut != null ? `In 12-team leagues, <b>${p1(sch.topScorersOut)}</b> of the six highest-scoring teams finish outside the top six, and ${p1(sch.lowScorersIn)} of the six lowest-scoring teams finish inside it.` : ''} ${sch.bySchedule.every((g) => g.n >= WIDE_MIN) ? `Against teams that scored the same, the easiest third of schedules (fewest points against) is worth <b>${sch.bySchedule[0].wins > 0 ? '+' : ''}${sch.bySchedule[0].wins}</b> wins over a ${sch.games}-game season and the hardest third ${sch.bySchedule[2].wins}.` : ''}${mine ? ` Your schedule is the ${ordinal(mine.paRank)} easiest of ${nT}; you are ${ordinal(mine.pfRank)} in points and ${ordinal(mine.standing)} in the standings.` : ''}</p>
+        ${rankTable(sch.byPf, 'rank', 'Rank in points scored', (r) => nT === 12 && mine && mine.pfRank === r)}</div>
+      <div class="card"><h3>Last season's finish, this season</h3>
+        <p class="lede">${isDyn ? 'Dynasty' : 'Redraft'} leagues of 12, by where the manager stood at the end of last regular season.${mid != null && low != null ? ` Teams that finished 7th or 8th reach the top half <b>${p1(mid)}</b> of the time the next season; teams that finished 11th or 12th, <b>${p1(low)}</b>${isDyn ? ', better rookie picks included' : ''}.` : ''}</p>
+        ${ny.some(ok) ? rankTable(ny, 'rank', 'Last season', (r) => nT === 12 && mine && mine.prev === r) : few}</div>
+      <div class="card"><h3>Draft slot</h3>
+        <p class="lede">Redraft leagues of 12 with a snake draft, by first-round pick.</p>
+        ${slotsOk ? rankTable(d.draftSlot, 'slot', 'Pick') : few}</div>
+    </div>
+    <div class="card" style="margin-top:14px"><h3>${esc(S.raw.league.name)} beside the sample</h3>
+      <p class="lede"><b>Schedule luck</b> is rank in points minus place in the standings: +2 means two places higher than the scoring says. <b>Schedule</b> ranks points against, 1st being the easiest. <b>Pickups</b> shows the quarter of the league (Q1 most active). The last column is how often teams that finished there last season reached the top half the next, in the sample.</p>
+      <div class="scroll"><table class="t"><thead><tr><th class="num">#</th><th>Team</th><th class="num">Record</th><th class="num">Points rank</th><th class="num">Schedule luck</th><th class="num">Schedule</th><th class="num">Pickups</th><th class="num">Trades</th><th class="num">Lineup</th><th class="num">Last season</th><th class="num">Top half after that</th></tr></thead><tbody>${leagueRows}</tbody></table></div>
+    </div>`;
+}
+
 
 // ---- waivers (overnight claimer) -------------------------------------------------------------
 

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { leagueRecord, teamRows, studies, teamStats, seasonDone, eligible, quarter } from '../lib/wide.js';
+import { leagueRecord, teamRows, studies, teamStats, seasonDone, eligible, quarter, activityOf } from '../lib/wide.js';
 import { crawl, sleeperClient } from '../scripts/sleeper-wide/crawl.js';
 
 const rest = JSON.parse(readFileSync(new URL('./fixtures/sleeper/rest.json', import.meta.url)));
@@ -11,7 +11,15 @@ const lastId = now.previous_league_id;
 const last = rest[`/league/${lastId}`];
 
 // A made-up 12-team league: team i scores 1500 - 40i. roster(i, over) builds one roster.
-const roster = (i, over = {}) => ({ roster_id: i + 1, owner_id: `u${i}`, co_owners: null, settings: { wins: 12 - i, losses: 2 + i, ties: 0, fpts: 1500 - 40 * i, fpts_decimal: 50, fpts_against: 1300, fpts_against_decimal: 0, ppts: 1800 - 40 * i, total_moves: 30 - 2 * i, ...over } });
+const roster = (i, over = {}) => ({ roster_id: i + 1, owner_id: `u${i}`, co_owners: null, settings: { wins: 12 - i, losses: 2 + i, ties: 0, fpts: 1500 - 40 * i, fpts_decimal: 50, fpts_against: 1300, fpts_against_decimal: 0, ppts: 1800 - 40 * i, total_moves: 0, ...over } });
+// Team i made 24 - 2i pickups; the top two teams traded with each other once.
+const txns = [
+  ...Array.from({ length: 12 }, (_, i) => Array.from({ length: 24 - 2 * i }, (_, k) => ({ type: k % 2 ? 'waiver' : 'free_agent', status: 'complete', roster_ids: [i + 1], adds: { [`p${i}-${k}`]: i + 1 }, drops: null }))).flat(),
+  { type: 'trade', status: 'complete', roster_ids: [1, 2], adds: { a: 1, b: 2 }, drops: { a: 2, b: 1 } },
+  { type: 'waiver', status: 'failed', roster_ids: [12], adds: { z: 12 } },
+  { type: 'commissioner', status: 'complete', roster_ids: [12], adds: { y: 12 } },
+];
+const activity = activityOf(txns);
 const league = (over = {}, st = {}) => ({ league_id: 'L', season: '2025', sport: 'nfl', status: 'complete', total_rosters: 12, draft_id: 'D', settings: { type: 0, playoff_teams: 6, playoff_week_start: 15, best_ball: 0, ...st }, ...over });
 const users = [{ user_id: 'u0', is_owner: true }, { user_id: 'u5', is_owner: false }];
 
@@ -44,13 +52,18 @@ test('wide: ranks, draft slot and last season\'s standing', () => {
   // Last season the order was reversed: u11 won it.
   const prevRosters = Array.from({ length: 12 }, (_, i) => roster(i, { wins: 2 + i, losses: 12 - i }));
   const drafts = [{ draft_id: 'D', status: 'complete', type: 'snake', settings: { rounds: 15 }, slot_to_roster_id: Object.fromEntries(rs.map((r, i) => [12 - i, r.roster_id])) }];
-  const rows = teamRows(leagueRecord(league(), rs, users, { prevRosters, drafts }));
+  assert.deepEqual(activity[1], { pickups: 24, trades: 1 });
+  assert.deepEqual(activity[12], { pickups: 2, trades: 0 }, 'failed claims and commissioner moves are not pickups');
+  const rows = teamRows(leagueRecord(league(), rs, users, { prevRosters, drafts, activity }));
   assert.equal(rows[0].standing, 1);
   assert.equal(rows[0].pfRank, 1);
   assert.equal(rows[0].commish, true);
   assert.equal(rows[0].slot, 12);
   assert.equal(rows[0].prev, 12);
-  assert.equal(rows[0].movesRank, 1);
+  assert.equal(rows[0].pickupRank, 1);
+  assert.equal(rows[0].pickups, 24);
+  assert.equal(rows[1].trades, 1);
+  assert.equal(teamRows(leagueRecord(league(), rs, users))[0].pickupRank, null, 'no transactions: nothing to rank');
   assert.equal(rows[5].playoff, true);
   assert.equal(rows[6].playoff, false);
   assert.ok(Math.abs(rows[0].eff - 1500.5 / 1800) < 1e-9);
@@ -63,8 +76,8 @@ test('wide: the summary', () => {
   const rs = Array.from({ length: 12 }, (_, i) => roster(i));
   const prevRosters = Array.from({ length: 12 }, (_, i) => roster(i, { wins: 2 + i, losses: 12 - i }));
   const drafts = [{ draft_id: 'D', status: 'complete', type: 'snake', settings: { rounds: 15 }, slot_to_roster_id: Object.fromEntries(rs.map((r, i) => [i + 1, r.roster_id])) }];
-  const redraft = leagueRecord(league(), rs, users, { prevRosters, drafts });
-  const dynasty = leagueRecord(league({ league_id: 'M' }, { type: 2 }), rs, users, { prevRosters });
+  const redraft = leagueRecord(league(), rs, users, { prevRosters, drafts, activity });
+  const dynasty = leagueRecord(league({ league_id: 'M' }, { type: 2 }), rs, users, { prevRosters, activity });
   const s = studies([redraft, dynasty]);
   assert.deepEqual(s.counts, { leagues: 2, teams: 24, bySeason: { 2025: 2 }, byType: { redraft: 1, dynasty: 1 } });
   const [commish, rest2] = s.commish;
@@ -72,7 +85,11 @@ test('wide: the summary', () => {
   assert.equal(commish.playoff, 1);
   assert.ok(commish.winPct > rest2.winPct);
   assert.equal(rest2.n, 22);
+  assert.equal(commish.pickups, 24);
+  assert.equal(commish.trades, 1);
   assert.equal(s.activity[0].n, 6);
+  assert.equal(s.activity[0].pickups, 22);
+  assert.equal(s.schedule.games, 14);
   assert.ok(s.activity[0].winPct > s.activity[3].winPct, 'in this made-up league the busiest teams are the best');
   assert.ok(s.lineups[0].eff > s.lineups[3].eff);
   assert.equal(s.schedule.byPf[0].topHalf, 1);
@@ -86,7 +103,9 @@ test('wide: the summary', () => {
 });
 
 test('wide: one league set beside the sample works mid-season', () => {
-  const rows = teamStats(now, rest[`/league/${leagueId}/rosters`], rest[`/league/${leagueId}/users`], rest[`/league/${lastId}/rosters`]);
+  const season = Object.entries(rest).filter(([k]) => k.startsWith(`/league/${leagueId}/transactions/`)).flatMap(([, v]) => v || []);
+  const rows = teamStats(now, rest[`/league/${leagueId}/rosters`], rest[`/league/${leagueId}/users`], rest[`/league/${lastId}/rosters`], season);
+  assert.ok(rows.some((r) => r.pickups > 0), 'pickups counted from the season\'s transactions');
   assert.equal(rows.length, 12);
   assert.ok(rows.every((r) => r.rid >= 1 && r.pfRank >= 1 && r.paRank >= 1));
   assert.ok(rows.some((r) => r.prev >= 1), 'last season\'s standing carried over by manager');
@@ -110,6 +129,7 @@ test('wide: the nightly job walks from the seed league and keeps finished season
   assert.ok(run.inProgress >= 1, 'this season is left for another night');
   assert.equal(state.records.get(lastId).n, 12);
   assert.equal(seen.filter((p) => p === `/league/${lastId}/rosters`).length, 1, 'a league already recorded is not fetched again');
+  assert.equal(seen.filter((p) => p.startsWith(`/league/${lastId}/transactions/`)).length, 14, 'one call per regular-season week');
   assert.equal(state.ruledOut.has(leagueId), false, 'a league in progress is not ruled out for good');
 });
 

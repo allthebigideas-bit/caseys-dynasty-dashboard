@@ -3,7 +3,7 @@
 // finished league season it meets into a compact record, and writes the
 // summary the dashboard reads.
 //
-//   node scripts/sleeper-wide/crawl.js --out out [--max-new 1500] [--minutes 20] [--seed <league id>]
+//   node scripts/sleeper-wide/crawl.js --out out [--max-new 600] [--minutes 25] [--seed <league id>]
 //
 // Files in --out, all rewritten each run:
 //   sleeper-wide.json   the summary (lib/wide.js studies), read by the dashboard
@@ -14,7 +14,7 @@
 
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
-import { leagueRecord, eligible, seasonDone, studies } from '../../lib/wide.js';
+import { leagueRecord, eligible, seasonDone, studies, activityOf } from '../../lib/wide.js';
 
 const API = 'https://api.sleeper.app/v1';
 const SEED_LEAGUE = '1313340828264960001'; // Casey's Dynasty League
@@ -23,7 +23,7 @@ const MAX_FRONTIER = 4000;
 const MAX_RULED_OUT = 60000;
 
 // At most `perSecond` request starts a second, with retries on 429 and 5xx.
-export function sleeperClient(fetchFn = fetch, { perSecond = 6, wait = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+export function sleeperClient(fetchFn = fetch, { perSecond = 10, wait = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   let next = 0, calls = 0;
   const get = async (path) => {
     for (let attempt = 0; ; attempt++) {
@@ -46,7 +46,7 @@ export function sleeperClient(fetchFn = fetch, { perSecond = 6, wait = (ms) => n
 const pickRandom = (arr, rnd) => arr.splice(Math.floor(rnd() * arr.length), 1)[0];
 
 // One run. state: { records: Map(id → record), frontier: [user ids], ruledOut: Set(league ids) }.
-export async function crawl(state, { get, seed = SEED_LEAGUE, maxNew = 1500, deadline = Infinity, rnd = Math.random, log = () => {} }) {
+export async function crawl(state, { get, seed = SEED_LEAGUE, maxNew = 600, deadline = Infinity, rnd = Math.random, log = () => {} }) {
   const nfl = await get('/state/nfl');
   const season = Number(nfl.league_season || nfl.season);
   const seasons = [season - 1, season];
@@ -66,7 +66,11 @@ export async function crawl(state, { get, seed = SEED_LEAGUE, maxNew = 1500, dea
       st.type === 0 ? get(`/league/${id}/drafts`) : null,
       lg.previous_league_id && lg.previous_league_id !== '0' ? get(`/league/${lg.previous_league_id}/rosters`) : null,
     ]);
-    const rec = leagueRecord(lg, rosters, users, { drafts, prevRosters });
+    if (!leagueRecord(lg, rosters, users)) { state.ruledOut.add(id); stats.ruledOut++; return; }
+    // Pickups and trades come from the regular season's transactions, a call per week.
+    const regEnd = Math.min(18, (st.playoff_week_start || 15) - 1);
+    const weeks = await Promise.all(Array.from({ length: regEnd }, (_, i) => get(`/league/${id}/transactions/${i + 1}`)));
+    const rec = leagueRecord(lg, rosters, users, { drafts, prevRosters, activity: activityOf(weeks.flat().filter(Boolean)) });
     if (rec) { state.records.set(id, rec); stats.added++; } else { state.ruledOut.add(id); stats.ruledOut++; }
     // A few of its managers lead on to leagues not seen yet.
     const pool = (users || []).map((u) => u.user_id);
@@ -124,8 +128,8 @@ async function main() {
   const client = sleeperClient();
   const started = Date.now();
   const run = await crawl(state, {
-    get: client.get, seed: a.seed || SEED_LEAGUE, maxNew: Number(a['max-new'] || 1500),
-    deadline: started + Number(a.minutes || 20) * 60e3, log: (m) => console.log(m),
+    get: client.get, seed: a.seed || SEED_LEAGUE, maxNew: Number(a['max-new'] || 600),
+    deadline: started + Number(a.minutes || 25) * 60e3, log: (m) => console.log(m),
   });
   const records = [...state.records.values()];
   const summary = { at: new Date().toISOString(), seed: a.seed || SEED_LEAGUE, ...studies(records) };

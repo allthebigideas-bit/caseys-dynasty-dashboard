@@ -36,7 +36,7 @@ jobs:
             echo "No sample yet: starting from the seed league."
           fi
       - name: Sample Sleeper
-        run: node scripts/sleeper-wide/crawl.js --out out ${{ github.event_name == 'pull_request' && '--max-new 80 --minutes 4' || '--max-new 1500 --minutes 20' }}
+        run: node scripts/sleeper-wide/crawl.js --out out ${{ github.event_name == 'pull_request' && '--max-new 80 --minutes 5' || '--max-new 600 --minutes 25' }}
       - name: Publish the sample
         if: github.event_name != 'pull_request'
         run: |
