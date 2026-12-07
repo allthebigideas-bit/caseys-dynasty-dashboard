@@ -23,7 +23,8 @@ const fixture = (name) => JSON.parse(readFileSync(join(REPO, 'test/fixtures/slee
 const rest = fixture('rest.json');
 const { leagueId, loginId, username } = fixture('league.json');
 const baseline = JSON.parse(readFileSync(join(REPO, 'a11y/baseline.json')));
-const PAGES = ['season', 'overview', 'gameday', 'valuetime', 'ledger', 'managers', 'summary', 'trades', 'offers', 'incoming', 'lab', 'finder', 'week', 'block', 'demand', 'form', 'positions', 'rising', 'draft', 'startsit', 'waivers', 'movers', 'picks', 'tree', 'compare', 'market', 'wide', 'settings'];
+const PAGES = ['overview', 'season', 'gameday', 'valuetime', 'ledger', 'managers', 'manager/1', 'summary', 'trades', 'demand', 'block', 'form', 'positions', 'rising', 'draft', 'startsit', 'waivers', 'movers', 'picks', 'tree', 'lopsided', 'branches', 'compare', 'market', 'wide', 'settings'];
+const THEMES = ['light', 'dark'];
 
 // The recorded league has no player list: make one from the IDs it mentions,
 // taking each position from the lineup slot the player was started in.
@@ -74,18 +75,24 @@ await page.reload();
 await page.waitForSelector('table.t.season', { timeout: 180000 });
 
 const found = {};
-for (const name of PAGES) {
-  await page.goto(`${base}#${name}`);
-  await page.waitForTimeout(2500);
-  await page.evaluate(axe.source);
-  const res = await page.evaluate(() => window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa'] } }));
-  found[name] = Object.fromEntries(res.violations.map((v) => [v.id, { impact: v.impact, nodes: v.nodes.length, help: v.help, first: String((v.nodes[0] || {}).target || '') }]));
+for (const theme of THEMES) {
+  await page.evaluate((t) => localStorage.setItem('cdd-theme', t), theme);
+  await page.reload();
+  await page.waitForSelector('#view', { timeout: 60000 });
+  for (const route of PAGES) {
+    const name = `${theme} #${route}`;
+    await page.goto(`${base}#${route}`);
+    await page.waitForTimeout(2000);
+    await page.evaluate(axe.source);
+    const res = await page.evaluate(() => window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa'] } }));
+    found[name] = Object.fromEntries(res.violations.map((v) => [v.id, { impact: v.impact, nodes: v.nodes.length, help: v.help, first: String((v.nodes[0] || {}).target || '') }]));
+  }
 }
 await ctx.close();
 rmSync(profile, { recursive: true, force: true });
 
 if (process.argv.includes('--list')) {
-  console.log(JSON.stringify(Object.fromEntries(Object.entries(found).map(([p, v]) => [p, Object.keys(v).sort()])), null, 1));
+  console.log(JSON.stringify(Object.fromEntries(Object.entries(found).filter(([, v]) => Object.keys(v).length).map(([p, v]) => [p, Object.keys(v).sort()]))));
   process.exit(0);
 }
 let worse = 0, fixed = 0;
@@ -94,10 +101,10 @@ for (const [name, rules] of Object.entries(found)) {
   for (const [id, v] of Object.entries(rules)) {
     if (known.has(id)) continue;
     worse++;
-    console.error(`NEW  #${name}: ${id} (${v.impact}, ${v.nodes} element${v.nodes === 1 ? '' : 's'}, first: ${v.first}): ${v.help}`);
+    console.error(`NEW  ${name}: ${id} (${v.impact}, ${v.nodes} element${v.nodes === 1 ? '' : 's'}, first: ${v.first}): ${v.help}`);
   }
-  for (const id of known) if (!rules[id]) { fixed++; console.log(`fixed #${name}: ${id} no longer fails; remove it from a11y/baseline.json`); }
+  for (const id of known) if (!rules[id]) { fixed++; console.log(`fixed ${name}: ${id} no longer fails; remove it from a11y/baseline.json`); }
 }
 const total = Object.values(found).reduce((a, v) => a + Object.keys(v).length, 0);
-console.log(`${PAGES.length} pages checked: ${total} rule failures, ${worse} not in the baseline, ${fixed} fixed since it was written.`);
+console.log(`${PAGES.length} pages in ${THEMES.length} themes checked: ${total} rule failures, ${worse} not in the baseline, ${fixed} fixed since it was written.`);
 process.exit(worse ? 1 : 0);
