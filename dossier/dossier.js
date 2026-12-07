@@ -15,6 +15,8 @@ import { ownTeam } from '../lib/ownteam.js';
 import { quickRefresh } from '../lib/alerts.js';
 import { gqlTrades, gqlLeaguePlayers } from '../lib/sleeper.js';
 import { fetchLeague, compareLeagues } from '../lib/compare.js';
+import * as movers from '../lib/movers.js';
+import { chromeStore } from '../lib/store.js';
 import { buildGameDay, loadGameDay, pairings, standings, weekSpan, anyLive, liveStandings, liveWeek } from '../lib/gameday.js';
 import { gameDayHtml } from './gameday-view.js';
 
@@ -27,8 +29,9 @@ const S = {
   cfg: {}, feed: [], lastCheck: null, auth: null, notes: {}, briefDone: {}, plans: {}, wleagues: {}, log: [],
   model: null, syncing: null, error: null, buildError: null, prevSeen: 0,
   lab: { a: null, b: null, picked: new Set() },
-  ui: { season: { key: 'playoffOdds', dir: -1 }, wk: { min: 0.1, pos: 'ALL' }, form: { rid: null, pos: 'ALL', sort: 'form' }, inc: { rid: 'all', from: '', to: '', status: 'all', sort: 'date', open: null }, boardEdit: false, sum: { key: 'posture', dir: -1 }, history: false, open: { managers: false, trades: true }, q: '', results: [], drawer: null, wv: { sort: 'value', pos: 'ALL', msg: '' }, rising: { pos: 'ALL', need: false, owner: 'all', sort: 'next3' }, posr: { mode: 'dyn', sort: 'avg', focus: 'RB', owner: 'all' }, cmp: { uid: null, lid: null, pos: 'ALL' }, dealTab: {}, tree: { zoom: 'fit', side: 'both', orient: 'auto', autoOrient: null, stacked: false, for: null, view: 'tree', kind: 'all', mgr: 'all', asset: 'all', sort: 'gen', depth: '0', open: {}, closed: {} }, lop: { key: 'gap', dir: -1 }, brs: { key: 'br', dir: -1 }, feedOpen: false },
+  ui: { season: { key: 'playoffOdds', dir: -1 }, wk: { min: 0.1, pos: 'ALL' }, form: { rid: null, pos: 'ALL', sort: 'form' }, inc: { rid: 'all', from: '', to: '', status: 'all', sort: 'date', open: null }, boardEdit: false, sum: { key: 'posture', dir: -1 }, history: false, open: { managers: false, trades: true }, q: '', results: [], drawer: null, wv: { sort: 'value', pos: 'ALL', msg: '' }, movers: { who: 'all', pos: 'ALL' }, rising: { pos: 'ALL', need: false, owner: 'all', sort: 'next3' }, posr: { mode: 'dyn', sort: 'avg', focus: 'RB', owner: 'all' }, cmp: { uid: null, lid: null, pos: 'ALL' }, dealTab: {}, tree: { zoom: 'fit', side: 'both', orient: 'auto', autoOrient: null, stacked: false, for: null, view: 'tree', kind: 'all', mgr: 'all', asset: 'all', sort: 'gen', depth: '0', open: {}, closed: {} }, lop: { key: 'gap', dir: -1 }, brs: { key: 'br', dir: -1 }, feedOpen: false },
   trending: null,
+  movers: { last: null, hist: [], alerts: null, busy: false, err: null },
   gd: { week: null, rid: null, forMe: null, data: {}, busy: false, err: null, failAt: 0, timer: null, sort: 'proj', dir: -1, season: null },
   pick: { q: '', leagues: null, leagueId: '', teams: null, teamUserId: '', busy: false, error: '', auto: false },
 };
@@ -78,7 +81,7 @@ const icon = (n, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hi
 
 // ---- load & build --------------------------------------------------------------------
 
-const KEYS = ['dossier:weekly', 'blockExtra', 'ui:neutral', 'dossier:draft', 'draft:fp', 'draft:board', 'draft:stars', 'dossier:raw', 'dossier:book', 'dossier:aux', 'sleeperPlayers2', 'tradeSnaps', 'valueHistory', 'dossierSettings', 'alerts:feed', 'alerts:lastCheck', 'settings', 'dossier:hist', 'dossier:prod', 'notes', 'briefDone', 'plans', 'leagues', 'log', 'dossier:vot'];
+const KEYS = ['dossier:weekly', 'blockExtra', 'ui:neutral', 'dossier:draft', 'draft:fp', 'draft:board', 'draft:stars', 'dossier:raw', 'dossier:book', 'dossier:aux', 'sleeperPlayers2', 'tradeSnaps', 'valueHistory', 'dossierSettings', 'alerts:feed', 'alerts:lastCheck', 'settings', 'dossier:hist', 'dossier:prod', 'notes', 'briefDone', 'plans', 'leagues', 'log', 'dossier:vot', 'movers:last', 'movers:hist', 'movers:alerts'];
 
 async function load() {
   const r = await chrome.storage.local.get(KEYS);
@@ -91,6 +94,7 @@ async function load() {
   S.cfg = r.dossierSettings || { username: '', leagueId: '', strategy: 'auto', lastSeen: 0 };
   S.book = withKtcSource(S.bookRaw, S.cfg.ktcSource);
   S.feed = r['alerts:feed'] || [];
+  S.movers = { last: r['movers:last'] || null, hist: r['movers:hist'] || [], alerts: r['movers:alerts'] || null, busy: false, err: null };
   S.lastCheck = r['alerts:lastCheck'] || null;
   S.auth = (r.settings && r.settings.sleeper) || null;
   S.hist = r['dossier:hist'] || null;
@@ -311,6 +315,7 @@ const PAGE_ART = {
   draft: ['pa-board', 'Next year starts now', 'Rookie draft', 'flip'],
   startsit: ['pa-b5', 'This week', 'Start / Sit'],
   rising: ['pa-b1', 'Coming into their prime', 'Rising players'],
+  movers: ['pa-b5', 'Who everyone is adding', 'Pickup movers'],
   positions: ['pa-grades', 'Room by room', 'Positional ranks', 'flip'],
   demand: ['pa-b2', 'Who wants your guys', 'Demand'],
   block: ['pa-duds', 'Up for grabs', 'My trade block', 'flip'],
@@ -329,7 +334,7 @@ function route() {
   const h = (location.hash || '#overview').slice(1).split('/');
   return { page: h[0] || 'overview', id: h[1] || null };
 }
-const PAGE_NAMES = { gameday: 'Game day', valuetime: 'Value over time', ledger: 'Team ledger', season: 'Season table', form: 'Roster form', block: 'My trade block', draft: 'Rookie draft', overview: 'Overview', summary: 'Trade summary', managers: 'Managers', manager: 'Managers', trades: 'Trades', demand: 'Demand', rising: 'Rising players', positions: 'Positional ranks', startsit: 'Start/Sit', waivers: 'Waivers', picks: 'Picks', compare: 'League compare', tree: 'Trade trees', lopsided: 'Most lopsided trades', branches: 'Most branching trades', market: 'Market', settings: 'Settings' };
+const PAGE_NAMES = { gameday: 'Game day', valuetime: 'Value over time', ledger: 'Team ledger', season: 'Season table', form: 'Roster form', block: 'My trade block', draft: 'Rookie draft', overview: 'Overview', summary: 'Trade summary', managers: 'Managers', manager: 'Managers', trades: 'Trades', demand: 'Demand', rising: 'Rising players', movers: 'Pickup movers', positions: 'Positional ranks', startsit: 'Start/Sit', waivers: 'Waivers', picks: 'Picks', compare: 'League compare', tree: 'Trade trees', lopsided: 'Most lopsided trades', branches: 'Most branching trades', market: 'Market', settings: 'Settings' };
 
 
 // Sidebar league switcher: every league the login is in this season. Picking one
@@ -393,6 +398,7 @@ function renderSide() {
       ${item('#draft', 'ticket', 'Rookie draft', r.page === 'draft')}
       ${item('#startsit', 'clip', 'Start/Sit', r.page === 'startsit')}
       ${item('#waivers', 'moon', 'Waivers', r.page === 'waivers', armed ? '<span class="badge" style="background:var(--violet)">on</span>' : '')}
+      ${item('#movers', 'trend', 'Pickup movers', r.page === 'movers')}
     </nav>
     <div class="nav-h">Others</div>
     <nav class="nav">
@@ -478,6 +484,7 @@ function render() {
       case 'startsit': html = viewStartSit(); break;
       case 'gameday': html = viewGameDay(); break;
       case 'waivers': html = viewWaivers(); break;
+      case 'movers': html = viewMovers(); break;
       case 'picks': html = viewPicks(); break;
       case 'compare': html = viewCompare(); break;
       case 'tree': html = viewTreePage(r.id); break;
@@ -2761,6 +2768,82 @@ async function gdLoad() {
   gdRender();
 }
 
+
+// ---- pickup movers (Sleeper-wide adds speeding up) -------------------------------------------
+
+// Take a fresh snapshot when the stored one is more than ten minutes old; the
+// background takes its own every twenty.
+async function moversLoad(force = false) {
+  const mv = S.movers;
+  if (mv.busy) return;
+  mv.busy = true;
+  if (force) render();
+  try {
+    mv.last = await movers.refresh({ force, maxAge: 10 * 60e3 });
+    mv.hist = await chromeStore.get('movers:hist', []);
+    mv.err = null;
+  } catch (e) {
+    mv.err = e.message;
+    mv.failAt = Date.now();
+  }
+  mv.busy = false;
+  if (route().page === 'movers') render();
+}
+
+function viewMovers() {
+  const mv = S.movers, f = S.ui.movers;
+  const stale = !mv.last || Date.now() - mv.last.at > 10 * 60e3;
+  if (stale && !mv.busy && !(mv.failAt && Date.now() - mv.failAt < 60e3)) moversLoad();
+  if ((!S.trend || Date.now() - S.trend.at > 30 * 60e3) && !S.trendBusy) loadTrend().then(() => { if (route().page === 'movers') render(); });
+  const state = teamState();
+  const owner = {};
+  for (const r of S.raw.rosters) for (const sid of r.players || []) owner[sid] = r.roster_id;
+  const posOk = movers.leaguePositions(S.raw.league);
+  const tset = new Set(plan().targets.map((t) => t.id));
+  const n0 = (v) => (v ? Math.round(v).toLocaleString() : '—');
+  const inLeague = (sid) => (owner[sid] != null ? `<div class="who">${teamAvatar(team(owner[sid]))}${tlink(owner[sid])}</div>` : posOk.has(S.dict[sid][1]) ? '<span class="pill good">Free agent</span>' : '<span class="faint">Not used in this league</span>');
+  const isFa = (sid) => owner[sid] == null && posOk.has(S.dict[sid][1]);
+  const keep = (r) => S.dict[r.sid] && (f.pos === 'ALL' || S.dict[r.sid][1] === f.pos) && (f.who === 'all' || isFa(r.sid));
+  const who = (sid) => { const d = S.dict[sid]; return `<div class="who">${d[1] === 'DEF' ? '' : headshot(sid)}<div>${playerLink(sid, d[0])}<div class="meta">${posTag(d[1])} ${esc(d[2] || 'FA')}${d[3] ? ` · ${Math.floor(d[3])}` : ''}</div></div></div>`; };
+  const all = movers.rankMovers(mv.last);
+  const rows = all.filter(keep).slice(0, 40);
+  const a7 = (S.trend && S.trend.a7) || {};
+  const body = rows.map((r) => {
+    const series = movers.seriesOf(mv.hist, r.sid);
+    return `<tr class="${r.moving ? 'mv-on' : ''}">
+      <td>${who(r.sid)}</td>
+      <td>${inLeague(r.sid)}</td>
+      <td class="num"><b>${n0(r.a3)}</b></td>
+      <td class="num">${n0(r.a24)}</td>
+      <td class="num"><b class="${r.pace >= movers.RULE.pace ? 'up' : ''}">${r.pace.toFixed(1)}x</b>${r.moving ? ' <span class="pill good">moving</span>' : ''}</td>
+      <td>${series.filter(Boolean).length >= 3 ? spark(series, 'var(--green)') : ''}</td>
+      <td class="num">${n0(a7[r.sid])}</td>
+      <td class="num">${n0(r.d24)}</td>
+      <td class="num">${pval(r.sid).v ? k(pval(r.sid).v) : '—'}</td>
+      <td>${isFa(r.sid) ? `<button class="btn sm" data-action="addTarget" data-sid="${esc(r.sid)}" ${tset.has(r.sid) || state !== 'own' ? 'disabled' : ''}>${tset.has(r.sid) ? 'Added' : '+ Target'}</button>` : ''}</td>
+    </tr>`;
+  }).join('');
+  const drops = Object.entries((mv.last && mv.last.d24) || {}).filter(([sid]) => S.dict[sid] && (f.pos === 'ALL' || S.dict[sid][1] === f.pos)).sort((a, b) => b[1] - a[1]).slice(0, 12)
+    .map(([sid, n]) => `<tr><td>${who(sid)}</td><td>${inLeague(sid)}</td><td class="num"><b>${n0(n)}</b></td><td class="num">${n0((mv.last.a24 || {})[sid])}</td><td class="num">${pval(sid).v ? k(pval(sid).v) : '—'}</td></tr>`).join('');
+  const sel = (key, opts) => `<select data-movers="${key}">${opts.map(([v, l]) => `<option value="${v}" ${f[key] === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+  const on = !mv.alerts || mv.alerts.on !== false;
+  const faMoving = all.filter((r) => r.moving && S.dict[r.sid] && isFa(r.sid));
+  const when = mv.last ? new Date(mv.last.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : null;
+  return `<div class="sec-h"><h2>Pickup movers</h2><span class="row" style="gap:10px"><span class="muted small">${mv.busy ? 'Updating…' : when ? `Updated ${esc(when)}` : ''}</span><button class="btn sm" data-action="moversRefresh" ${mv.busy ? 'disabled' : ''}>Refresh</button></span></div>
+    ${mv.err ? `<div class="notice">Couldn't load Sleeper's add counts: ${esc(mv.err)}.${mv.last ? ' Showing the last numbers.' : ''}</div>` : ''}
+    <div class="card"><h3>Being added across Sleeper</h3>
+      <p class="lede">Every player Sleeper managers added in the last ${movers.RECENT_H} hours, in all leagues, most added first. <b>Pace</b> is his last ${movers.RECENT_H} hours against his own 24-hour average: 1.0x is steady, 8.0x means every add of the day came in the last ${movers.RECENT_H} hours. A player is <b>moving</b> at ${movers.RULE.pace}x or better with at least ${movers.RULE.minAdds.toLocaleString()} adds, inside the top ${movers.RULE.rank}.${faMoving.length ? ` <b>${faMoving.length} free agent${faMoving.length === 1 ? '' : 's'} in your league ${faMoving.length === 1 ? 'is' : 'are'} moving now.</b>` : ''}</p>
+      <div class="row" style="margin-bottom:10px">${sel('who', [['all', 'Everyone'], ['fa', 'Free agents in this league']])}${sel('pos', [['ALL', 'All positions'], ['QB', 'QB'], ['RB', 'RB'], ['WR', 'WR'], ['TE', 'TE']])}
+        ${state === 'own' ? `<label class="row small muted"><input type="checkbox" data-action="moversAlerts" ${on ? 'checked' : ''}> Notify me when a free agent in this league starts to move</label>` : `<span class="small muted">Alerts need your own team and a Sleeper login in this Chrome.</span>`}</div>
+      <div class="scroll"><table class="t"><thead><tr><th>Player</th><th>In this league</th><th class="num">Adds, ${movers.RECENT_H}h</th><th class="num">Adds, 24h</th><th class="num">Pace</th><th>Last 2 days</th><th class="num">Adds, 7d</th><th class="num">Drops, 24h</th><th class="num">Value</th><th></th></tr></thead>
+      <tbody>${body || `<tr><td colspan="10" class="muted">${mv.last ? 'No players match these filters.' : mv.busy ? 'Loading Sleeper\'s add counts…' : 'No add counts yet.'}</td></tr>`}</tbody></table></div>
+      <p class="faint small" style="margin:10px 0 0">Counts are adds in every Sleeper league, redraft included, so a backup who just became a starter shows up here before his dynasty value moves. The chart is his ${movers.RECENT_H}-hour adds over the last two days, drawn once there are three readings. The dashboard takes a reading every 20 minutes while Chrome is open.</p>
+    </div>
+    <div class="card" style="margin-top:14px"><h3>Most dropped, last 24 hours</h3>
+      <div class="scroll"><table class="t"><thead><tr><th>Player</th><th>In this league</th><th class="num">Drops, 24h</th><th class="num">Adds, 24h</th><th class="num">Value</th></tr></thead><tbody>${drops || '<tr><td colspan="5" class="muted">Nothing yet.</td></tr>'}</tbody></table></div>
+    </div>`;
+}
+
 // ---- waivers (overnight claimer) -------------------------------------------------------------
 
 function freeAgents() {
@@ -4948,6 +5031,12 @@ const actions = {
   async removeTarget(el) { await savePlan((p) => { p.targets.splice(Number(el.dataset.i), 1); }); render(); },
   async moveTarget(el) { await savePlan((p) => move(p.targets, Number(el.dataset.i), Number(el.dataset.dir))); render(); },
   async addTarget(el) { await addWaiverTarget(el.dataset.sid); render(); },
+  moversRefresh() { moversLoad(true); },
+  async moversAlerts(el) {
+    const on = el.checked;
+    S.movers.alerts = await chromeStore.update('movers:alerts', (a) => ({ at: 0, told: {}, ...(a || {}), on }), null);
+    render();
+  },
   async loadTrending(el) {
     el.disabled = true;
     try {
@@ -5072,6 +5161,9 @@ document.addEventListener('change', async (e) => {
   } else if (el.dataset.posr) {
     S.ui.posr[el.dataset.posr] = el.value;
     render();
+  } else if (el.dataset.movers) {
+    S.ui.movers[el.dataset.movers] = el.value;
+    render();
   } else if (el.dataset.rising) {
     S.ui.rising[el.dataset.rising] = el.type === 'checkbox' ? el.checked : el.value;
     render();
@@ -5146,6 +5238,12 @@ chrome.storage.onChanged.addListener((ch, area) => {
   if (ch['draft:board']) S.draftBoard = ch['draft:board'].newValue || null;
   if (swapped && !S.syncing && S.raw) rebuild().then(render);
   if (ch['alerts:feed']) S.feed = ch['alerts:feed'].newValue || [];
+  if (ch['movers:last'] || ch['movers:hist'] || ch['movers:alerts']) {
+    if (ch['movers:last']) S.movers.last = ch['movers:last'].newValue || null;
+    if (ch['movers:hist']) S.movers.hist = ch['movers:hist'].newValue || [];
+    if (ch['movers:alerts']) S.movers.alerts = ch['movers:alerts'].newValue || null;
+    if (ch['movers:last'] && route().page === 'movers' && S.model) render();
+  }
   if (ch.plans) S.plans = ch.plans.newValue || {};
   if (ch.log) S.log = ch.log.newValue || [];
   if (ch.plans || (ch.log && route().page === 'waivers')) { renderSide(); renderTop(); if (route().page === 'waivers') render(); }

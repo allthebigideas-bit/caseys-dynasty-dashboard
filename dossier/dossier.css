@@ -382,6 +382,8 @@ table.t td { padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-a
 table.t tr:last-child td { border-bottom: 0; }
 table.t .num { text-align: right; }
 table.t tr.me td { background: rgb(var(--accent-rgb) / .07); }
+/* pickup movers: a player whose adds are speeding up */
+table.t tr.mv-on td:first-child { box-shadow: inset 3px 0 0 var(--green); }
 table.t th.sortable { cursor: pointer; }
 table.t th.sortable.on { color: var(--violet-2); }
 .scroll { overflow-x: auto; }

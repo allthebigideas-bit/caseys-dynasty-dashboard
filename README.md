@@ -90,11 +90,17 @@ The sidebar on the left has every page. The top bar has search (players and mana
   - Watch the activity log.
 
   "Waiver target" buttons on the Rising players page and in player panels add straight to your list.
+- **Pickup movers:** who Sleeper managers everywhere are adding right now. Each player shows his adds in the last 3 hours, 24 hours and 7 days, his pace (the last 3 hours against his own day's average), a chart of the last two days, drops, dynasty value, and whether he is a free agent or on a roster in this league. Free agents get a "+ Target" button. Tick the box and Chrome notifies you when a free agent in this league starts to move. Below is the list of most dropped players.
 - **Picks**, **Market** and **Settings** work as before.
 
 ## What changed
 
 Newest first. Casey's Dynasty Dashboard started at 2.23.0 as the team version of Waiver Vulture; the older entries are Waiver Vulture's history.
+
+### 2.47.0
+
+- **Pickup movers page.** A new page under Waivers lists the players being added across all of Sleeper in the last 3 hours, with each one's pace: his last 3 hours against his own 24-hour average. A player is "moving" at 1.5x or better with at least 1,500 adds, inside the top 25. Each row shows whether he is a free agent or on a roster in this league, with a "+ Target" button for free agents, and the most dropped players are listed below.
+- **Mover alerts.** The dashboard reads Sleeper's add counts every 20 minutes while Chrome is open. When a free agent in your league starts to move, Chrome notifies you (at most once per player every three days) and the alert history keeps it. Clicking the notification opens Pickup movers. Turn it off with the box on that page. Like the other alerts, it needs your own team and a Sleeper login.
 
 ### 2.46.0
 
