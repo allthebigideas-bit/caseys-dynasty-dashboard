@@ -1,0 +1,47 @@
+name: sleeper-wide
+# Nightly sample of finished Sleeper league seasons for the dashboard's
+# Sleeper-wide page. The sample lives on the sleeper-wide-data branch as a
+# single commit that each run replaces, so main never changes and the
+# repository doesn't grow. A pull request that touches the job runs a small
+# sample and publishes nothing.
+on:
+  schedule:
+    - cron: '23 10 * * *' # 3:23 a.m. in Edmonton
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'scripts/sleeper-wide/**'
+      - 'lib/wide.js'
+      - '.github/workflows/sleeper-wide.yml'
+permissions:
+  contents: write
+concurrency:
+  group: sleeper-wide-${{ github.event_name }}
+jobs:
+  sample:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Bring back the sample so far
+        run: |
+          mkdir -p out
+          if git fetch --depth=1 origin sleeper-wide-data 2>/dev/null; then
+            git archive FETCH_HEAD | tar -x -C out
+            wc -l out/records.jsonl
+          else
+            echo "No sample yet: starting from the seed league."
+          fi
+      - name: Sample Sleeper
+        run: node scripts/sleeper-wide/crawl.js --out out ${{ github.event_name == 'pull_request' && '--max-new 80 --minutes 4' || '--max-new 1500 --minutes 20' }}
+      - name: Publish the sample
+        if: github.event_name != 'pull_request'
+        run: |
+          cd out
+          git init -q -b sleeper-wide-data
+          git add -A
+          git -c user.name="sleeper-wide" -c user.email="actions@users.noreply.github.com" commit -q -m "Sleeper-wide sample, $(date -u +%F)"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" sleeper-wide-data
