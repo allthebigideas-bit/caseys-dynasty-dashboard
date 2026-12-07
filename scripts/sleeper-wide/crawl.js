@@ -135,7 +135,7 @@ async function main() {
   const summary = { at: new Date().toISOString(), seed: a.seed || SEED_LEAGUE, ...studies(records) };
   await writeState(dir, state, summary);
   console.log(`\n${before} → ${records.length} league seasons (${run.added} added, ${run.ruledOut} ruled out, ${run.inProgress} still in progress), ${client.calls()} Sleeper calls in ${Math.round((Date.now() - started) / 1000)}s`);
-  console.log(JSON.stringify({ counts: summary.counts, commish: summary.commish, activity: summary.activity, lineups: summary.lineups, schedule: { ...summary.schedule, byPf: summary.schedule.byPf.slice(0, 3) }, nextYearDynasty: summary.nextYear.dynasty.filter((g) => g.n).slice(0, 12), draftSlot: summary.draftSlot.slice(0, 3) }, null, 1));
+  console.log(JSON.stringify(summary));
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) main().catch((e) => { console.error(e); process.exit(1); });
