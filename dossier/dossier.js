@@ -265,6 +265,9 @@ function posture(t) {
   return `<span class="pill judge ${p.tone}" title="${esc(p.blurb)} (${esc(p.conf)} confidence)">${esc(p.label.charAt(0) + p.label.slice(1).toLowerCase())}</span>`;
 }
 function posTag(pos) { return `<span class="pos ${esc(pos)}">${esc(pos || '—')}</span>`; }
+// What each filter select is called for a screen reader, by its key.
+const SEL_NAME = { pos: 'Position', sort: 'Sort by', owner: 'Owner', who: 'Players to show', rid: 'Team', uid: 'Manager', lid: 'League', mgr: 'Manager', mode: 'View', kind: 'Kind of move', asset: 'Asset', depth: 'Depth' };
+const selName = (key) => `aria-label="${SEL_NAME[key] || key}"`;
 // Position-filter choices: the single positions a page offers, then this league's flex slots.
 const flexOpts = () => (S.raw ? flexFilters(S.raw.league.roster_positions) : []);
 const posOpts = (base = ['QB', 'RB', 'WR', 'TE']) => [['ALL', 'All positions'], ...base.map((p) => [p, p]), ...flexOpts().map((f) => [f.value, f.label])];
@@ -1138,7 +1141,7 @@ function viewLedger(ridArg) {
   ].join('')}</div>`;
   const fromSeg = Object.keys(W3).length > 1 ? `<span class="tseg2">${[['startup', 'Since the startup draft'], ['season', 'This season'], ['draft', 'Since this year\'s rookie draft']].filter(([k2]) => W3[k2]).map(([k2, l]) => `<button class="${from === k2 ? 'on' : ''}" data-action="votFrom" data-from="${k2}">${l}</button>`).join('')}</span>` : '';
   const head = `<div class="card"><div class="sec-h"><h3 style="margin:0;display:flex;align-items:center;gap:10px">${teamAvatar(t)} ${esc(t.name)}</h3>
-      <span class="row" style="gap:8px;flex-wrap:wrap"><select class="sel" data-votteam="1">${m.teams.map((tt) => `<option value="${tt.rid}" ${tt.rid === detail.rid ? 'selected' : ''}>${esc(tt.name)}</option>`).join('')}</select>${fromSeg}<button class="btn sm primary" data-action="exportLedger">${icon('download')}Export ledger</button></span></div>
+      <span class="row" style="gap:8px;flex-wrap:wrap"><select class="sel" data-votteam="1" aria-label="Team">${m.teams.map((tt) => `<option value="${tt.rid}" ${tt.rid === detail.rid ? 'selected' : ''}>${esc(tt.name)}</option>`).join('')}</select>${fromSeg}<button class="btn sm primary" data-action="exportLedger">${icon('download')}Export ledger</button></span></div>
     ${bridgeHtml}
     ${svg}
     <div class="row small" style="gap:14px;margin-top:4px"><span><i class="vdot" style="background:#f2b632"></i> ${esc(t.name)}</span><span class="muted">- - League average</span><span style="flex:1"></span>${tabs.map(([k2, l]) => `<a class="link" href="#ledger/${detail.rid}" data-action="ledgerJump" data-kind="${k2}">${l}</a>`).join('')}</div></div>`;
@@ -1631,7 +1634,7 @@ function viewForm() {
   for (const w of idx.weeks.slice(-3)) for (const sid of Object.keys(W.weeks[w])) pool.add(sid);
   const risers = [...pool].map(formOf).filter((x) => x && x.n >= 4 && (x.dSnap != null ? x.dSnap >= 0.1 : x.dOpp >= 0.35) && x.opp3 >= 4).sort((a, b) => (b.dSnap ?? b.dOpp) - (a.dSnap ?? a.dOpp)).slice(0, 12);
   const riserRows = risers.map((x) => `<tr><td><div class="who">${headshot(x.sid)}<div>${playerLink(x.sid)}<div class="meta">${posTag(x.pos)} ${esc(P(x.sid).team || '')}</div></div></div></td><td>${owner[x.sid] != null ? tlink(owner[x.sid]) : `<button class="btn sm" data-action="addTarget" data-sid="${esc(x.sid)}">Free agent · + target</button>`}</td><td class="num">${W.snaps ? `${pct0(x.snapAvg)} → <b>${pct0(x.snap3)}</b>` : '—'}</td><td class="num">${x.oppAvg.toFixed(1)} → <b>${x.opp3.toFixed(1)}</b></td><td class="num">${x.ptsAvg.toFixed(1)} → <b>${x.pts3.toFixed(1)}</b></td></tr>`).join('');
-  const sel = (key, opts) => `<select data-form="${key}">${opts.map(([v, l]) => `<option value="${v}" ${String(f[key] ?? '') === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+  const sel = (key, opts) => `<select data-form="${key}" ${selName(key)}>${opts.map(([v, l]) => `<option value="${v}" ${String(f[key] ?? '') === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
   return `<div class="card"><div class="sec-h"><h3 style="margin:0">Roster form</h3><div class="row">${sel('rid', m.teams.map((x) => [x.rid, x.isMe ? `${x.name} (you)` : x.name]).map(([v, l]) => [v, l]).map((o) => o)).replace(`value="${rid}"`, `value="${rid}" selected`)}${sel('pos', posOpts())}${sel('sort', [['form', 'Hottest first'], ['avg', 'Season average'], ['snap', 'Snap share change'], ['opp', 'Opportunity change']])}</div></div>
       <p class="lede">Points are scored with your league's settings. <b>Hot/cold</b> compares his last 3 games with his season average (±20%). Each week's box is coloured by where he finished at his position: <span class="lg c-elite">elite</span> <span class="lg c-start">starter</span> <span class="lg c-flex">flex</span> <span class="lg c-bad">below</span>. <b>Snaps</b> is his share of the team's offensive plays; <b>opportunities</b> are targets plus carries (pass attempts plus carries for QBs). Trends compare usage with production: more work usually comes before more points.${W.snaps ? '' : ' Snap counts aren\'t in Sleeper\'s data this season, so trends use opportunities only.'}</p>
       <div class="scroll"><table class="t form"><thead><tr><th>Player</th><th class="num">Avg</th><th class="num">Last 3</th><th>Form</th>${idx.weeks.map((w) => `<th class="num wk-h">W${w}</th>`).join('')}<th class="num">Snaps season → last 3</th><th class="num">Opps/g season → last 3</th><th class="num" title="Weeks he finished as a weekly starter at his position">Starter wks</th><th>Trend</th></tr></thead><tbody>${body || `<tr><td colspan="${idx.weeks.length + 8}" class="muted">No players match.</td></tr>`}</tbody></table></div>
@@ -1702,7 +1705,7 @@ function viewBlock() {
   const me = team(m.me);
   const list = blockPlayers(m);
   const addOpts = me.assets.filter((a) => VALUE_POS.includes(a.pos) && !list.some((x) => x.sid === a.id)).sort((a, b) => b.v - a.v);
-  const head = `<div class="sec-h"><h2>My trade block</h2><div class="row"><select id="block-add"><option value="">Add one of my players…</option>${addOpts.map((a) => `<option value="${esc(a.id)}">${esc(a.name)} (${esc(a.pos)}, ${k(a.v)})</option>`).join('')}</select><button class="btn sm" data-action="blockAdd">Add</button></div></div>
+  const head = `<div class="sec-h"><h2>My trade block</h2><div class="row"><select id="block-add" aria-label="Add to my trade block"><option value="">Add one of my players…</option>${addOpts.map((a) => `<option value="${esc(a.id)}">${esc(a.name)} (${esc(a.pos)}, ${k(a.v)})</option>`).join('')}</select><button class="btn sm" data-action="blockAdd">Add</button></div></div>
     <p class="lede" style="margin-top:-6px">Players on your Sleeper trade block${S.raw.block && !S.raw.block.ok ? ' (Sleeper\'s block couldn\'t be read, so only players you add here show)' : ''}, plus any you add here. For each: what every site says he's worth, real trades involving him, what's worth about the same, and who's interested.</p>`;
   if (!list.length) return head + '<div class="card"><p class="muted">Nothing on your block yet. Add players to your trade block in Sleeper, or add one here.</p></div>';
   const fmtL = S.book.fmt && S.book.fmt.superflex ? 'Superflex' : '1QB';
@@ -1844,7 +1847,7 @@ function viewIncoming() {
   }).join('');
   const mgrSel = `<select data-inc="rid"><option value="all">All managers</option>${m.teams.filter((t) => !t.isMe).map((t) => `<option value="${t.rid}" ${String(f.rid) === String(t.rid) ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>`;
   const stSel = `<select data-inc="status">${[['all', 'Any result'], ['proposed', 'Waiting'], ['rejected', 'You rejected'], ['cancelled', 'He withdrew'], ['complete', 'Accepted']].map(([v, l]) => `<option value="${v}" ${f.status === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
-  const sortSel = `<select data-inc="sort">${[['date', 'Newest first'], ['ask', 'Highest ask first'], ['askAsc', 'Lowest ask first']].map(([v, l]) => `<option value="${v}" ${f.sort === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+  const sortSel = `<select data-inc="sort" aria-label="Sort by">${[['date', 'Newest first'], ['ask', 'Highest ask first'], ['askAsc', 'Lowest ask first']].map(([v, l]) => `<option value="${v}" ${f.sort === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
   const quick = [['7', 'Last 7 days'], ['30', 'Last 30 days'], ['90', 'Last 90 days'], ['all', 'All time']].map(([v, l]) => `<button class="btn sm" data-action="incRange" data-days="${v}">${l}</button>`).join('');
   return `${offersNotice()}<div class="three" style="margin-bottom:16px">
       <div class="card tile hot">${icon('swap')}<div class="num">${rows.length}</div><div class="lab">Offers to you in this view</div></div>
@@ -2069,7 +2072,7 @@ function viewDraft() {
   const hist = m.leagueDrafts.map((d) => `<details class="tree"${d.season === m.league.season ? ' open' : ''}><summary>${d.season} rookie draft</summary><div class="scroll"><table class="t"><thead><tr><th>Pick</th><th>Player</th><th>Drafted by</th><th class="num">Value now</th><th class="num">Value rank</th><th>vs slot</th></tr></thead><tbody>${d.picks.slice(0, 24).map((p) => `<tr class="${p.rid === m.me ? 'me' : ''}"><td class="num">${p.round}.${String(p.draft_slot || ((p.pick_no - 1) % n) + 1).padStart(2, '0')}</td><td><div class="who">${headshot(p.player_id)}${playerLink(p.player_id, p.name)} ${posTag(p.pos)}</div></td><td>${tlink(p.rid)}</td><td class="num">${k(p.v)}</td><td class="num">${p.valueRank}</td><td class="${p.edge >= 4 ? 'up' : p.edge <= -4 ? 'down' : 'muted'}">${p.edge >= 4 ? `steal (+${p.edge})` : p.edge <= -4 ? `reach (${p.edge})` : 'on par'}</td></tr>`).join('')}</tbody></table></div></details>`).join('');
   const drafters = m.teams.filter((t) => t.drafting).sort((a, b) => b.drafting.avgEdge - a.drafting.avgEdge).map((t) => `<tr class="${t.isMe ? 'me' : ''}"><td><div class="who">${teamAvatar(t)}${tlink(t.rid)}</div></td><td class="num">${t.drafting.n}</td><td class="num ${t.drafting.avgEdge > 1 ? 'up' : t.drafting.avgEdge < -1 ? 'down' : ''}">${t.drafting.avgEdge >= 0 ? '+' : ''}${t.drafting.avgEdge.toFixed(1)}</td><td class="small">${t.drafting.best ? esc(t.drafting.best.name) : ''}</td></tr>`).join('');
 
-  const picker = `<div class="sec-h" style="margin-bottom:10px"><h2>${y} rookie draft</h2><span class="row" style="gap:8px"><span class="muted small">Viewing</span><select class="sel" data-draftteam="1">${[...m.teams].sort((a2, b2) => (b2.rid === m.me) - (a2.rid === m.me) || a2.name.localeCompare(b2.name)).map((t) => `<option value="${t.rid}" ${t.rid === focus ? 'selected' : ''}>${esc(t.name)}${t.rid === m.me ? ' (you)' : ''}</option>`).join('')}</select></span></div>`;
+  const picker = `<div class="sec-h" style="margin-bottom:10px"><h2>${y} rookie draft</h2><span class="row" style="gap:8px"><span class="muted small">Viewing</span><select class="sel" data-draftteam="1" aria-label="Team to view">${[...m.teams].sort((a2, b2) => (b2.rid === m.me) - (a2.rid === m.me) || a2.name.localeCompare(b2.name)).map((t) => `<option value="${t.rid}" ${t.rid === focus ? 'selected' : ''}>${esc(t.name)}${t.rid === m.me ? ' (you)' : ''}</option>`).join('')}</select></span></div>`;
   return picker + `<div class="three" style="margin-bottom:16px">
       <div class="card tile hot">${icon('ticket')}<div class="num">${mine.length ? mine.map((p) => p.overall ? `${p.round}.${String(p.slot).padStart(2, '0')}` : roundName(p.round)).join(' · ') : '—'}</div><div class="lab">${whose} ${y} picks (projected slots)</div></div>
       <div class="card tile">${icon('chart')}<div class="num">${strength == null ? '—' : `${strength >= 0 ? '+' : ''}${Math.round(strength * 100)}%`}</div><div class="lab">${y} class vs a typical class (market value of a mid 1st)</div></div>
@@ -2592,7 +2595,7 @@ function viewRising() {
     <td>${x.rid != null && !team(x.rid).isMe ? `<button class="btn sm" data-action="toLab" data-rid="${x.rid}" data-sid="${esc(x.id)}">Lab</button>` : x.rid == null ? `<button class="btn sm" data-action="addTarget" data-sid="${esc(x.id)}">Waiver target</button>` : ''}</td>
   </tr>`;
   const sell = m.aging.sell.map((p) => `<div class="asset">${headshot(p.id)}<div class="nm">${playerLink(p.id, p.name)}<span class="meta">${esc(p.pos)} · ${Math.floor(p.age)} · ${esc(p.tier)}</span></div><div>${spark(p.seasons.map((s) => s.ppg), 'var(--orange)')}</div><div class="vals">${p.seasons[0].ppg.toFixed(1)} → ${p.seasons[2].ppg.toFixed(1)}<br><span class="muted">${k(p.v)}</span></div></div>`).join('');
-  const sel = (key, opts) => `<select data-rising="${key}">${opts.map(([v, l]) => `<option value="${v}" ${String(f[key]) === String(v) ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+  const sel = (key, opts) => `<select data-rising="${key}" ${selName(key)}>${opts.map(([v, l]) => `<option value="${v}" ${String(f[key]) === String(v) ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
   const traj = me.trajectory;
   const drop = traj ? traj[2] / traj[0] - 1 : 0;
   return `<div class="split">
@@ -2823,7 +2826,7 @@ function viewMovers() {
   }).join('');
   const drops = Object.entries((mv.last && mv.last.d24) || {}).filter(([sid]) => S.dict[sid] && posMatches(posChoice(f.pos), S.dict[sid][1])).sort((a, b) => b[1] - a[1]).slice(0, 12)
     .map(([sid, n]) => `<tr><td>${who(sid)}</td><td>${inLeague(sid)}</td><td class="num"><b>${n0(n)}</b></td><td class="num">${n0((mv.last.a24 || {})[sid])}</td><td class="num">${pval(sid).v ? k(pval(sid).v) : '—'}</td></tr>`).join('');
-  const sel = (key, opts) => `<select data-movers="${key}">${opts.map(([v, l]) => `<option value="${v}" ${f[key] === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+  const sel = (key, opts) => `<select data-movers="${key}" ${selName(key)}>${opts.map(([v, l]) => `<option value="${v}" ${f[key] === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
   const on = !mv.alerts || mv.alerts.on !== false;
   const faMoving = all.filter((r) => r.moving && S.dict[r.sid] && isFa(r.sid));
   const when = mv.last ? new Date(mv.last.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : null;
@@ -3010,8 +3013,8 @@ function viewWaivers() {
   const logs = S.log.filter((l) => l.league === lg.name || l.league === 'Sleeper').slice(-60).reverse();
   const wDay = sleeperWaiverDay(s);
   const nextStart = nextWindowStart((plan() || {}).startCheck, (plan() || {}).giveUpHours || 4, Date.now(), wDay);
-  const sortSel = `<select data-wv="sort">${[['value', 'Dynasty value'], ['week', 'This week projection'], ['season', 'Season pts/game'], ['fp', 'FantasyPros rank'], ['trend', 'Trending adds'], ['rising', 'Rising (3-yr projection)']].map(([v, l]) => `<option value="${v}" ${wv.sort === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
-  const posSel = `<select data-wv="pos">${posOpts(wvBase).map(([v, l]) => `<option value="${v}" ${posChoice(wv.pos, wvBase) === v ? 'selected' : ''}>${v === 'ALL' ? 'ALL' : esc(l)}</option>`).join('')}</select>`;
+  const sortSel = `<select data-wv="sort" aria-label="Sort by">${[['value', 'Dynasty value'], ['week', 'This week projection'], ['season', 'Season pts/game'], ['fp', 'FantasyPros rank'], ['trend', 'Trending adds'], ['rising', 'Rising (3-yr projection)']].map(([v, l]) => `<option value="${v}" ${wv.sort === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+  const posSel = `<select data-wv="pos" aria-label="Position">${posOpts(wvBase).map(([v, l]) => `<option value="${v}" ${posChoice(wv.pos, wvBase) === v ? 'selected' : ''}>${v === 'ALL' ? 'ALL' : esc(l)}</option>`).join('')}</select>`;
   return `
     <div class="card banner"><div class="art">${icon('moon')}</div><div><b>Overnight waiver claims</b><p>When waivers clear in ${esc(lg.name)} (${esc(lg.waiverType || 'waivers')}, ${wDay == null ? 'daily' : `early ${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][wDay]} morning`}), the vulture adds your top available targets into your drop spots. Leave Chrome open and the computer awake.${run ? '' : ` <b>Next run if armed now: ${esc(when(nextStart))}.</b>`}</p></div>
       <div class="row" style="margin-left:auto"><span class="pill ${run ? 'buy' : 'mid'}">${esc(phase)}</span>${locked ? `<button class="btn danger" data-action="disarm">Disarm</button>` : `<button class="btn primary" data-action="arm">Arm for next waivers</button>`}</div></div>
@@ -3124,7 +3127,7 @@ function viewPositions() {
   if (f.owner === 'me') list = list.filter((x) => x.rid === m.me);
   else if (f.owner === 'others') list = list.filter((x) => x.rid !== m.me);
   const tabs = PZ.order.map((pos) => `<button class="btn sm${pos === fp ? ' primary' : ''}" data-action="posFocus" data-pos="${pos}">${pos}</button>`).join('');
-  const sel = (key, opts) => `<select data-posr="${key}">${opts.map(([v, l]) => `<option value="${v}" ${String(f[key]) === String(v) ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+  const sel = (key, opts) => `<select data-posr="${key}" ${selName(key)}>${opts.map(([v, l]) => `<option value="${v}" ${String(f[key]) === String(v) ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
   const prow = (x) => `<tr class="${x.rid === m.me ? 'me' : ''}"><td class="num">${fp}${x.vRank}</td>
     <td><div class="who">${headshot(x.id)}<div>${playerLink(x.id, x.name)}<div class="meta">${esc(x.team || 'FA')}${x.age ? ` · ${Math.floor(x.age)}` : ''}${x.inj ? ` · <span class="down">${esc(x.inj)}</span>` : ''}</div></div></div></td>
     <td>${tlink(x.rid)}</td><td class="num">${k(x.v)}</td><td class="num">${x.ppg ? x.ppg.toFixed(1) : '—'}</td><td class="num">${x.pRank ? `${fp}${x.pRank}` : '—'}</td></tr>`;
@@ -3183,7 +3186,7 @@ function viewCompare() {
   if (!f.uid || !src.find((x) => x.uid === f.uid)) f.uid = (src.find((x) => x.uid !== 'me') || src[0]).uid;
   const who = src.find((x) => x.uid === f.uid);
   if (!f.lid || !who.leagues.find((l) => String(l.id) === String(f.lid))) f.lid = who.leagues[0].id;
-  const sel = (key, opts) => `<select data-cmp="${key}">${opts.map(([v, l]) => `<option value="${esc(v)}" ${String(f[key]) === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+  const sel = (key, opts) => `<select data-cmp="${key}" ${selName(key)}>${opts.map(([v, l]) => `<option value="${esc(v)}" ${String(f[key]) === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
   const picker = `<div class="card"><div class="sec-h"><h3 style="margin:0">Compare ${esc(m.league.name)} with</h3>
     <div class="row">${sel('uid', src.map((x) => [x.uid, `${x.name} (${x.leagues.length} other league${x.leagues.length === 1 ? '' : 's'})`]))}
     ${sel('lid', who.leagues.map((l) => [l.id, `${l.name.trim()}${l.size ? ` · ${l.size} teams` : ''}${l.sf ? ' · SF' : ''}${l.tep ? ' · TE+' : ''}`]))}
@@ -3658,7 +3661,7 @@ function viewTreePage(id) {
   const head = `<div class="ttop">${heroCard(nt && view === 'tree' ? `${L.name || 'Your league'} · ${dateY(nt.created)}` : L.name || 'Your league', 'Trade Tree', nt && view === 'tree' ? `${nt.rids.map((r) => treeNm(nt, r)).join(' ⇄ ')}. ${treeLead(nt)}` : 'Trace the full history and ripple effect of trades in your league.', nt && view === 'tree' ? nt.rids.slice(0, 2).map((r) => tmini(nt, r)).join('') : '')}${sumCard(tiles, extra)}${legendCard()}</div>`;
 
   // toolbar
-  const sel = (key, opts) => `<select class="tsel" data-treef="${key}">${opts.map(([v, l]) => `<option value="${esc(v)}" ${String(f[key] || 'all') === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+  const sel = (key, opts) => `<select class="tsel" data-treef="${key}" ${selName(key)}>${opts.map(([v, l]) => `<option value="${esc(v)}" ${String(f[key] || 'all') === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
   const orient = f.orient === 'auto' ? (f.autoOrient || 'down') : f.orient;
   const stack = false; // both sides always in one diagram on screen
   const tool = `<div class="ttool">

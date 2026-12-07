@@ -23,7 +23,7 @@ const fixture = (name) => JSON.parse(readFileSync(join(REPO, 'test/fixtures/slee
 const rest = fixture('rest.json');
 const { leagueId, loginId, username } = fixture('league.json');
 const baseline = JSON.parse(readFileSync(join(REPO, 'a11y/baseline.json')));
-const PAGES = ['season', 'overview', 'gameday', 'valuetime', 'managers', 'summary', 'block', 'form', 'positions', 'rising', 'draft', 'startsit', 'waivers', 'movers', 'picks', 'market', 'wide', 'settings'];
+const PAGES = ['season', 'overview', 'gameday', 'valuetime', 'ledger', 'managers', 'summary', 'trades', 'offers', 'incoming', 'lab', 'finder', 'week', 'block', 'demand', 'form', 'positions', 'rising', 'draft', 'startsit', 'waivers', 'movers', 'picks', 'tree', 'compare', 'market', 'wide', 'settings'];
 
 // The recorded league has no player list: make one from the IDs it mentions,
 // taking each position from the lineup slot the player was started in.
@@ -79,7 +79,7 @@ for (const name of PAGES) {
   await page.waitForTimeout(2500);
   await page.evaluate(axe.source);
   const res = await page.evaluate(() => window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa'] } }));
-  found[name] = Object.fromEntries(res.violations.map((v) => [v.id, { impact: v.impact, nodes: v.nodes.length, help: v.help }]));
+  found[name] = Object.fromEntries(res.violations.map((v) => [v.id, { impact: v.impact, nodes: v.nodes.length, help: v.help, first: String((v.nodes[0] || {}).target || '') }]));
 }
 await ctx.close();
 rmSync(profile, { recursive: true, force: true });
@@ -94,7 +94,7 @@ for (const [name, rules] of Object.entries(found)) {
   for (const [id, v] of Object.entries(rules)) {
     if (known.has(id)) continue;
     worse++;
-    console.error(`NEW  #${name}: ${id} (${v.impact}, ${v.nodes} element${v.nodes === 1 ? '' : 's'}): ${v.help}`);
+    console.error(`NEW  #${name}: ${id} (${v.impact}, ${v.nodes} element${v.nodes === 1 ? '' : 's'}, first: ${v.first}): ${v.help}`);
   }
   for (const id of known) if (!rules[id]) { fixed++; console.log(`fixed #${name}: ${id} no longer fails; remove it from a11y/baseline.json`); }
 }
