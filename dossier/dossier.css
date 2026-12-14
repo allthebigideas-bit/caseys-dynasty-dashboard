@@ -1482,3 +1482,19 @@ table.t tr.hl td { background: rgb(var(--gold-rgb) / .12); }
 .bk-cup .i { width: 34px; height: 34px; color: var(--gold); }
 .bk-cup b { font-size: 17px; }
 .wchart-div { max-width: 640px; }
+.wo-asset { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.wo-asset .av { width: 26px; height: 26px; font-size: 10px; flex: none; }
+.wo-sides li { align-items: center; }
+
+/* Sleeper-wide: where this league's teams land */
+.wfit { margin-top: 14px; padding: 12px 14px; border: 1px solid rgb(var(--gold-rgb) / .45); border-radius: 12px; background: rgb(var(--gold-rgb) / .07); }
+.wfit h4 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--gold-2); }
+.wfit-cols { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.wfit-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.wfit-col > b { font-size: 12px; color: var(--muted); }
+.wfit-row { display: flex; flex-wrap: wrap; gap: 6px 8px; }
+.wfit-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 3px 9px 3px 3px; border-radius: 999px; background: var(--surf-2); border: 1px solid var(--line-2); font-size: 12px; }
+.wfit-chip.me { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold) inset; font-weight: 700; }
+.wfit-chip .av, .wfit-chip img { width: 20px; height: 20px; font-size: 9px; flex: none; }
+.wfit-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wfit-chip i { font-style: normal; color: var(--faint); white-space: nowrap; }

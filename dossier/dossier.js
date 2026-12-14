@@ -1,6 +1,6 @@
 import { gate, lock } from '../splash/gate.js';
 import { projectBracket } from '../lib/bracket.js';
-import { downloadPoster, drawMockDraft, downloadCanvas, drawLedger } from './poster.js';
+import { downloadPoster, drawMockDraft, downloadCanvas, drawLedger, drawCardPoster, CARD_BODY_W } from './poster.js';
 import { createSync, NEED_TEAM } from '../lib/sync.js';
 import { networkSleeper } from '../lib/sleeper-port.js';
 import { buildModel, liveSeason, roundName, ordinal, dateStr, fmtK, dur } from '../lib/intel.js';
@@ -783,6 +783,10 @@ function viewBracket() {
     const wp = opp ? winP(x.rid, opp.rid) : null;
     return `<div class="bk-team ${t.isMe ? 'me' : ''}"><span class="bk-seed">${o.seed}</span>${teamAvatar(t)}<span class="bk-name">${tlink(x.rid)}${!sure && x.p < 0.995 ? `<span class="faint small">${pct(x.p)} to get here</span>` : ''}</span><b class="bk-p ${wp != null ? (wp >= 0.5 ? 'up' : 'down') : ''}">${wp != null ? pct(wp) : ''}</b></div>`;
   };
+  // A re-seeding league has no fixed path, so round one is listed in seed order (byes first)
+  // instead of bracket order, which would wrongly suggest the 1 seed waits for 4 v 5.
+  const lowSeed = (mt) => Math.min(...[...Object.keys(mt.a), ...Object.keys(mt.b)].map((rid) => br.odds[rid].seed));
+  if (reseed) br.rounds[0].sort((x, y) => lowSeed(x) - lowSeed(y));
   const cols = br.rounds.map((ms, r) => `<div class="bk-col"><div class="bk-h"><b>${names[r]}</b><span class="faint small">${weeksOf(r)}</span></div><div class="bk-ms">${ms.map((mt) => {
     const a = top(mt.a), b = top(mt.b);
     return `<div class="bk-m">${line(a, b, r === 0)}${line(b, a, r === 0)}</div>`;
@@ -802,6 +806,7 @@ function viewBracket() {
   return `<div class="sec-h"><h2>Projected playoff bracket</h2><span class="muted small">${pN} teams · ${reseed ? 're-seeded each round' : 'fixed bracket'} · ${done ? 'seeds are final' : `seeds projected${live ? ' with this week\'s live games' : ''}`}</span></div>
     ${bubble.length && !done ? `<div class="notice">Still on the bubble: ${bubble.map((t) => `${esc(t.name)} ${pct(t.playoffOdds)}`).join(' · ')}. The bracket uses the most likely seeds.</div>` : ''}
     <div class="card" id="bracket-card"><div class="sec-h"><h3 style="margin:0">${esc(m.league.name || S.raw.league.name || '')} playoffs</h3>${pngBtn('bracket-card', 'Projected playoff bracket', 'playoff-bracket')}</div>
+      ${reseed && R > 1 ? `<p class="lede" style="margin:0 0 12px">This league re-seeds after every round: the highest seed left plays the lowest seed left${pN === 6 ? ', so in the semifinals the 1 seed gets the lowest wild-card winner and the 2 seed gets the other' : ''}. Later rounds show the likeliest opponent.</p>` : ''}
       <div class="scroll"><div class="bk" style="--rounds:${R + 1}">${cols}${champCol}</div></div>
       <h3 style="margin-top:18px">Title odds</h3>
       <div class="scroll"><table class="t season"><thead><tr><th class="num">Seed</th><th>Team</th><th class="num">Record</th><th class="num" title="Chance this team ends up in exactly this seed">Seed odds</th>${reachH}</tr></thead><tbody>${rows}</tbody></table></div>
@@ -2495,7 +2500,7 @@ function viewWorstOffers() {
     : (o) => (o.myNow <= -0.4 ? ['Bullet dodged', 'sell'] : o.myNow <= -0.2 ? ['Close call', 'warn'] : ['Small mercy', 'mid']);
   const side = (o, r) => (o.recv[r] || []).map((a) => {
     const thenV = o.thenVals ? o.thenVals[a.key] : null;
-    return `<li><span>${esc(a.kind === 'pick' ? a.label : a.name)}${a.kind === 'pick' ? '' : ` <span class="faint">${esc(a.pos || '')}</span>`}</span><b>${thenV != null ? `<span class="faint">${k(thenV)} →</span> ` : ''}${k(a.v)}</b></li>`;
+    return `<li><span class="wo-asset">${a.kind === 'pick' ? '<span class="av head" style="color:var(--accent-t)">PK</span>' : headshot(a.id)}${esc(a.kind === 'pick' ? a.label : a.name)}${a.kind === 'pick' ? '' : ` <span class="faint">${esc(a.pos || '')}</span>`}</span><b>${thenV != null ? `<span class="faint">${k(thenV)} →</span> ` : ''}${k(a.v)}</b></li>`;
   }).join('') || '<li class="faint">nothing</li>';
   const num = (v, label) => `<span class="wo-ask ${v != null && v < 0 ? 'down' : ''}">${signPct(v)}<small>${label}</small></span>`;
   const cards = list.map((o, i) => {
@@ -3071,6 +3076,14 @@ function viewWide() {
   const rankChart = (rows, key, mark) => (rows.some(ok) ? wideColumns(rows.map((g) => ({ label: ordinal(g[key]), me: mark(g[key]), vals: [ok(g) ? g.topHalf : null], tips: [`${g.n.toLocaleString()} teams`] })), ['Finished top half'], { ref: 0.5, refLabel: 'coin flip' }) : '');
   const pair = (rows, ranksIn) => { const g = rows.filter((x) => ranksIn.includes(x.rank)); const n = g.reduce((a, x) => a + x.n, 0); return n >= WIDE_MIN ? g.reduce((a, x) => a + x.topHalf * x.n, 0) / n : null; };
 
+  // Every Sleeper-wide poster says so on its face, and shows where this league's teams land.
+  const wideTag = { eyebrow: `Sleeper-wide · ${d.counts.leagues.toLocaleString()} league seasons`, sub: `Where ${S.raw.league.name} fits` };
+  const fitChip = (r, note = '') => `<span class="wfit-chip ${r.rid === m.me ? 'me' : ''}">${teamAvatar(team(r.rid))}<span>${esc(tname(r.rid))}</span>${note ? `<i>${esc(note)}</i>` : ''}</span>`;
+  const fitWrap = (inner) => `<div class="wfit"><h4>Where ${esc(S.raw.league.name)} fits</h4>${inner}</div>`;
+  // Teams under the quarter they fall in (by a rank within this league).
+  const fitQuarters = (key, labels, note) => { const rows = me.filter((r) => r[key]).sort((a, b) => a[key] - b[key]); return rows.length ? fitWrap(`<div class="wfit-cols">${labels.map((l, i) => `<div class="wfit-col"><b>${esc(l)}</b>${rows.filter((r) => quarter(r[key], nT) === i + 1).map((r) => fitChip(r, note(r))).join('') || '<span class="faint small">nobody</span>'}</div>`).join('')}</div>`) : ''; };
+  // Teams in rank order, each with the rank and what came of it.
+  const fitRanks = (key, note) => { const rows = me.filter((r) => r[key]).sort((a, b) => a[key] - b[key]); return rows.length ? fitWrap(`<div class="wfit-row">${rows.map((r) => fitChip(r, note(r))).join('')}</div>`) : ''; };
   const [cm, others] = d.commish;
   const commishIn = me.filter((r) => r.commish).map((r) => `${esc(tname(r.rid))} (${ordinal(r.standing)})`);
   const act = d.activity, lin = d.lineups, sch = d.schedule;
@@ -3098,31 +3111,35 @@ function viewWide() {
     ${w.err ? `<div class="notice">Couldn't refresh the sample (${esc(w.err)}). Showing the last one.</div>` : ''}
     <div class="card"><h3>What this is</h3><p class="lede">Finished regular seasons from Sleeper leagues of 8 to 14 teams (${esc(mix)}; seasons ${Object.keys(c.bySeason || {}).join(' and ')}), gathered a little more each night. The sample grows outward from this league's managers and their other leagues, so it leans toward dynasty and toward people who play a lot. These are averages, and they show what goes with winning, not what causes it: a busy manager and a winning one may simply be the same engaged person.</p></div>
     <div class="two" style="margin-top:14px">
-      <div class="card" id="wide-commish"><div class="sec-h"><h3 style="margin:0">Commissioners</h3>${pngBtn('wide-commish', 'Commissioners', 'commissioners')}</div>
+      <div class="card" id="wide-commish"><div class="sec-h"><h3 style="margin:0">Commissioners</h3>${pngBtn('wide-commish', 'Commissioners', 'commissioners', 1, wideTag)}</div>
         <p class="lede">${ok(cm) && ok(others) ? `Commissioners win <b>${p1(cm.winPct)}</b> of their games and make the playoffs <b>${p1(cm.playoff)}</b> of the time; everyone else, ${p1(others.winPct)} and ${p1(others.playoff)}. They also make ${cm.pickups > others.pickups ? 'more' : 'fewer'} pickups (${cm.pickups} a season against ${others.pickups}) and ${cm.trades > others.trades ? 'more' : 'fewer'} trades (${cm.trades} against ${others.trades}).` : 'Do the people who run leagues win more?'}</p>
         ${wideColumns(d.commish.map((g) => ({ label: g.label, vals: ok(g) ? [g.winPct, g.playoff] : [null, null] })), ['Win rate', 'Made playoffs'])}
         ${groupTable(d.commish, 'Pickups', (g) => g.pickups)}
-        <p class="small muted" style="margin:10px 0 0">In this league: ${commishIn.length ? commishIn.join(', ') : 'no commissioner owns a team'}.</p></div>
-      <div class="card" id="wide-pickups"><div class="sec-h"><h3 style="margin:0">Pickups</h3>${pngBtn('wide-pickups', 'Pickups', 'pickups')}</div>
+        ${fitWrap(`<div class="wfit-row">${me.filter((r) => r.commish).map((r) => fitChip(r, `commish · ${ordinal(r.standing)}`)).join('') || '<span class="faint small">No commissioner owns a team.</span>'}</div>`)}</div>
+      <div class="card" id="wide-pickups"><div class="sec-h"><h3 style="margin:0">Pickups</h3>${pngBtn('wide-pickups', 'Pickups', 'pickups', 2, wideTag)}</div>
         <p class="lede">${ok(act[0]) && ok(act[3]) ? `Teams are grouped by how many players they added off waivers and free agency, within their own league. The most active quarter (about ${act[0].pickups} pickups a season) makes the playoffs <b>${p1(act[0].playoff)}</b> of the time; the least active quarter (about ${act[3].pickups}), <b>${p1(act[3].playoff)}</b>.` : 'Teams grouped by how many players they added off waivers and free agency, within their own league.'}${mine && mine.pickupRank ? ` You have made ${mine.pickups} this season, ${ordinal(mine.pickupRank)} most of ${nT}.` : ''}</p>
         ${quarterChart(act, ['Q1 most', 'Q2', 'Q3', 'Q4 least'], mine && mine.pickupRank ? quarter(mine.pickupRank, nT) : null)}
-        ${groupTable(act, 'Pickups', (g) => g.pickups)}</div>
-      <div class="card" id="wide-lineups"><div class="sec-h"><h3 style="margin:0">Setting lineups</h3>${pngBtn('wide-lineups', 'Setting lineups', 'lineups')}</div>
+        ${groupTable(act, 'Pickups', (g) => g.pickups)}
+        ${fitQuarters('pickupRank', ['Q1 most', 'Q2', 'Q3', 'Q4 least'], (r) => `${r.pickups}`)}</div>
+      <div class="card" id="wide-lineups"><div class="sec-h"><h3 style="margin:0">Setting lineups</h3>${pngBtn('wide-lineups', 'Setting lineups', 'lineups', 3, wideTag)}</div>
         <p class="lede">${ok(lin[0]) && ok(lin[3]) ? `Teams are grouped by the share of their best-possible points they actually started. The best quarter (${p1(lin[0].eff)} of their maximum) makes the playoffs <b>${p1(lin[0].playoff)}</b> of the time; the worst (${p1(lin[3].eff)}), <b>${p1(lin[3].playoff)}</b>.` : 'Teams grouped by the share of their best-possible points they actually started.'}${mine && mine.eff != null ? ` You are at ${p1(mine.eff)}${mine.effRank ? `, ${ordinal(mine.effRank)} of ${nT}` : ''}.` : ''}</p>
         ${quarterChart(lin, ['Q1 best', 'Q2', 'Q3', 'Q4 worst'], mine && mine.effRank ? quarter(mine.effRank, nT) : null)}
-        ${groupTable(lin, 'Of maximum', (g) => p1(g.eff))}</div>
-      <div class="card" id="wide-schedule"><div class="sec-h"><h3 style="margin:0">How much the schedule decides</h3>${pngBtn('wide-schedule', 'How much the schedule decides', 'schedule')}</div>
+        ${groupTable(lin, 'Of maximum', (g) => p1(g.eff))}
+        ${fitQuarters('effRank', ['Q1 best', 'Q2', 'Q3', 'Q4 worst'], (r) => (r.eff != null ? p1(r.eff) : ''))}</div>
+      <div class="card" id="wide-schedule"><div class="sec-h"><h3 style="margin:0">How much the schedule decides</h3>${pngBtn('wide-schedule', 'How much the schedule decides', 'schedule', 4, wideTag)}</div>
         <p class="lede">${sch.topScorersOut != null ? `In 12-team leagues, <b>${p1(sch.topScorersOut)}</b> of the six highest-scoring teams finish outside the top six, and ${p1(sch.lowScorersIn)} of the six lowest-scoring teams finish inside it.` : ''} ${sch.bySchedule.every((g) => g.n >= WIDE_MIN) ? `Against teams that scored the same, the easiest third of schedules (fewest points against) is worth <b>${sch.bySchedule[0].wins > 0 ? '+' : ''}${sch.bySchedule[0].wins}</b> wins over a ${sch.games}-game season and the hardest third ${sch.bySchedule[2].wins}.` : ''}${mine ? ` Your schedule is the ${ordinal(mine.paRank)} easiest of ${nT}; you are ${ordinal(mine.pfRank)} in points and ${ordinal(mine.standing)} in the standings.` : ''}</p>
         ${rankChart(sch.byPf, 'rank', (r) => nT === 12 && mine && mine.pfRank === r)}
-        ${rankTable(sch.byPf, 'rank', 'Rank in points scored', (r) => nT === 12 && mine && mine.pfRank === r)}</div>
-      <div class="card" id="wide-nextyear"><div class="sec-h"><h3 style="margin:0">Last season's finish, this season</h3>${pngBtn('wide-nextyear', 'Last season\'s finish, this season', 'last-season')}</div>
+        ${rankTable(sch.byPf, 'rank', 'Rank in points scored', (r) => nT === 12 && mine && mine.pfRank === r)}
+        ${fitRanks('pfRank', (r) => `${ordinal(r.pfRank)} in points · ${ordinal(r.standing)} now`)}</div>
+      <div class="card" id="wide-nextyear"><div class="sec-h"><h3 style="margin:0">Last season's finish, this season</h3>${pngBtn('wide-nextyear', 'Last season\'s finish, this season', 'last-season', 5, wideTag)}</div>
         <p class="lede">${isDyn ? 'Dynasty' : 'Redraft'} leagues of 12, by where the manager stood at the end of last regular season.${mid != null && low != null ? ` Teams that finished 7th or 8th reach the top half <b>${p1(mid)}</b> of the time the next season; teams that finished 11th or 12th, <b>${p1(low)}</b>${isDyn ? ', better rookie picks included' : ''}.` : ''}</p>
-        ${ny.some(ok) ? rankChart(ny, 'rank', (r) => nT === 12 && mine && mine.prev === r) + rankTable(ny, 'rank', 'Last season', (r) => nT === 12 && mine && mine.prev === r) : few}</div>
-      <div class="card" id="wide-draftslot"><div class="sec-h"><h3 style="margin:0">Draft slot</h3>${pngBtn('wide-draftslot', 'Draft slot', 'draft-slot')}</div>
+        ${ny.some(ok) ? rankChart(ny, 'rank', (r) => nT === 12 && mine && mine.prev === r) + rankTable(ny, 'rank', 'Last season', (r) => nT === 12 && mine && mine.prev === r) : few}
+        ${fitRanks('prev', (r) => `${ordinal(r.prev)} last year · ${ordinal(r.standing)} now`)}</div>
+      <div class="card" id="wide-draftslot"><div class="sec-h"><h3 style="margin:0">Draft slot</h3>${pngBtn('wide-draftslot', 'Draft slot', 'draft-slot', 1, { eyebrow: wideTag.eyebrow, sub: 'Redraft leagues of 12' })}</div>
         <p class="lede">Redraft leagues of 12 with a snake draft, by first-round pick.</p>
         ${slotsOk ? rankChart(d.draftSlot, 'slot', () => false) + rankTable(d.draftSlot, 'slot', 'Pick') : few}</div>
     </div>
-    <div class="card" style="margin-top:14px" id="wide-league"><div class="sec-h"><h3 style="margin:0">${esc(S.raw.league.name)} beside the sample</h3>${pngBtn('wide-league', `${S.raw.league.name} beside the sample`, 'league-vs-sample')}</div>
+    <div class="card" style="margin-top:14px" id="wide-league"><div class="sec-h"><h3 style="margin:0">${esc(S.raw.league.name)} beside the sample</h3>${pngBtn('wide-league', 'Schedule luck', 'schedule-luck', 3, { sub: 'Points rank against the standings' })}</div>
       ${luckChart}
       <p class="lede"><b>Schedule luck</b> is rank in points minus place in the standings: +2 means two places higher than the scoring says. <b>Schedule</b> ranks points against, 1st being the easiest. <b>Pickups</b> shows the quarter of the league (Q1 most active). The last column is how often teams that finished there last season reached the top half the next, in the sample.</p>
       <div class="scroll"><table class="t"><thead><tr><th class="num">#</th><th>Team</th><th class="num">Record</th><th class="num">Points rank</th><th class="num">Schedule luck</th><th class="num">Schedule</th><th class="num">Pickups</th><th class="num">Trades</th><th class="num">Lineup</th><th class="num">Last season</th><th class="num">Top half after that</th></tr></thead><tbody>${leagueRows}</tbody></table></div>
@@ -5032,8 +5049,9 @@ async function pickLeague(leagueId, preferUser = null) {
   P2.teamUserId = want || ids[0] || '';
 }
 
-// "Export PNG" for one card: the button names the card by id and the image's title.
-const pngBtn = (target, title, file) => `<button class="btn sm png-btn" data-action="pngCard" data-target="${esc(target)}" data-title="${esc(title)}" data-file="${esc(file)}" title="Download this card as a PNG">${icon('download')}PNG</button>`;
+// "Export PNG" for one card: the button names the card by id, the poster's title, and which
+// header art it gets (1–5: the celebration banners; none: the trophy art).
+const pngBtn = (target, title, file, banner = '', { eyebrow = '', sub = '' } = {}) => `<button class="btn sm png-btn" data-action="pngCard" data-target="${esc(target)}" data-title="${esc(title)}" data-file="${esc(file)}" data-banner="${banner}" data-eyebrow="${esc(eyebrow)}" data-sub="${esc(sub)}" title="Download this card as a poster (PNG)">${icon('download')}PNG</button>`;
 const fileSlug = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 const actions = {
@@ -5045,7 +5063,10 @@ const actions = {
     try {
       const shot = await import('../lib/pageshot.js');
       const L = (S.raw && S.raw.league) || {};
-      await shot.downloadElementPng(card, `${fileSlug(L.name) || 'league'}-${el.dataset.file}-${new Date().toISOString().slice(0, 10)}`, { title: el.dataset.title, sub: `${L.name || ''} · ${dateStr(Date.now())}` });
+      const body = await shot.elementToImage(card, { pixelWidth: CARD_BODY_W });
+      const me = S.model && team(S.model.me);
+      const c = await drawCardPoster({ title: el.dataset.title, eyebrow: el.dataset.eyebrow || L.name || "Casey's Dynasty League", subtitle: `${el.dataset.sub || (me ? me.name : '')} · ${new Date().toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}`, banner: Number(el.dataset.banner) || null, body });
+      await downloadCanvas(c, `${fileSlug(L.name) || 'league'}-${el.dataset.file}-${new Date().toISOString().slice(0, 10)}.png`);
     } catch (e) { console.error(e); S.error = `Couldn't make the image: ${e.message}`; render(); }
     finally { el.disabled = false; el.innerHTML = label; }
   },
