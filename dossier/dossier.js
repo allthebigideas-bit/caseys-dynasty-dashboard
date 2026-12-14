@@ -2470,36 +2470,56 @@ function dealingsCard(t) {
   </div>`;
 }
 
-// Your five greediest offers of the year that got turned down, ranked by how much
-// they asked for in your favour (KTC at the time), with what they'd be worth today.
-function worstOffers(m, n = 5) {
-  const yr = new Date().getFullYear(), from = new Date(yr, 0, 1).getTime();
-  return m.offers
-    .filter((o) => o.fromMe && (o.rejectedBy === 'them' || o.status === 'rejected') && o.created >= from && o.myThen != null)
-    .sort((a, b) => b.myThen - a.myThen)
-    .slice(0, n);
+// Your offers of the year that got turned down, two ways:
+//  lucky: the ones you'd be losing on now, by today's KTC values (the default);
+//  cadet: the ones that asked for the most in your favour when you sent them.
+function rejectedOffers(m) {
+  const from = new Date(new Date().getFullYear(), 0, 1).getTime();
+  return m.offers.filter((o) => o.fromMe && (o.rejectedBy === 'them' || o.status === 'rejected') && o.created >= from);
+}
+
+function worstOffers(m, mode = 'lucky', n = 5) {
+  const all = rejectedOffers(m);
+  if (mode === 'cadet') return all.filter((o) => o.myThen != null).sort((a, b) => b.myThen - a.myThen).slice(0, n);
+  return all.filter((o) => o.myNow != null && o.myNow < 0).sort((a, b) => a.myNow - b.myNow).slice(0, n);
 }
 
 function viewWorstOffers() {
   const m = S.model;
-  const list = worstOffers(m);
+  const mode = S.ui.worstMode === 'cadet' ? 'cadet' : 'lucky';
+  const list = worstOffers(m, mode);
+  const total = rejectedOffers(m).length;
   const yr = new Date().getFullYear();
-  const tier = (v) => (v >= 0.6 ? ['Highway robbery', 'sell'] : v >= 0.3 ? ['Lowball', 'warn'] : v >= 0.15 ? ['Big ask', 'mid'] : ['Fair-ish, still a no', 'good']);
-  const side = (o, r) => (o.recv[r] || []).map((a) => `<li><span>${esc(a.kind === 'pick' ? a.label : a.name)}${a.kind === 'pick' ? '' : ` <span class="faint">${esc(a.pos || '')}</span>`}</span><b>${k((o.thenVals && o.thenVals[a.key]) ?? a.v)}</b></li>`).join('') || '<li class="faint">nothing</li>';
+  const tier = mode === 'cadet'
+    ? (o) => (o.myThen >= 0.6 ? ['Highway robbery', 'sell'] : o.myThen >= 0.3 ? ['Lowball', 'warn'] : o.myThen >= 0.15 ? ['Big ask', 'mid'] : ['Fair-ish, still a no', 'good'])
+    : (o) => (o.myNow <= -0.4 ? ['Bullet dodged', 'sell'] : o.myNow <= -0.2 ? ['Close call', 'warn'] : ['Small mercy', 'mid']);
+  const side = (o, r) => (o.recv[r] || []).map((a) => {
+    const thenV = o.thenVals ? o.thenVals[a.key] : null;
+    return `<li><span>${esc(a.kind === 'pick' ? a.label : a.name)}${a.kind === 'pick' ? '' : ` <span class="faint">${esc(a.pos || '')}</span>`}</span><b>${thenV != null ? `<span class="faint">${k(thenV)} →</span> ` : ''}${k(a.v)}</b></li>`;
+  }).join('') || '<li class="faint">nothing</li>';
+  const num = (v, label) => `<span class="wo-ask ${v != null && v < 0 ? 'down' : ''}">${signPct(v)}<small>${label}</small></span>`;
   const cards = list.map((o, i) => {
-    const [label, tone] = tier(o.myThen);
+    const [label, tone] = tier(o);
+    const figs = mode === 'cadet' ? num(o.myThen, 'your edge, then') + num(o.myNow, 'today') : num(o.myNow, 'your edge today') + num(o.myThen, 'when you sent it');
     return `<div class="wo-row">
       <div class="wo-rank">${i + 1}</div>
       <div class="wo-main">
         <div class="wo-head"><div class="who">${teamAvatar(team(o.other))}<div><b>To ${esc(tname(o.other))}</b><div class="meta">${esc(dateStr(o.created))}</div></div></div>
-          <span class="pill ${tone}">${label}</span><span class="wo-ask">${signPct(o.myThen)}<small>your edge, then</small></span><span class="wo-ask ${o.myNow != null && o.myNow < 0 ? 'down' : ''}">${signPct(o.myNow)}<small>today</small></span></div>
-        <div class="wo-sides"><div><h4>You'd get</h4><ul>${side(o, m.me)}</ul></div><div><h4>You'd give</h4><ul>${side(o, o.other)}</ul></div></div>
+          <span class="pill ${tone}">${label}</span>${figs}</div>
+        <div class="wo-sides"><div><h4>You'd have got</h4><ul>${side(o, m.me)}</ul></div><div><h4>You'd have given</h4><ul>${side(o, o.other)}</ul></div></div>
       </div></div>`;
   }).join('');
-  const total = m.offers.filter((o) => o.fromMe && (o.rejectedBy === 'them' || o.status === 'rejected') && o.created >= new Date(yr, 0, 1).getTime()).length;
-  return `<div class="sec-h"><h2>Worst offers of ${yr}</h2><span class="muted small">Your offers that got rejected, ranked by how far they leaned your way</span></div>
-    <div class="card wo" id="worst-offers"><div class="sec-h"><h3 style="margin:0">${esc(team(m.me).name)}'s ${list.length === 5 ? 'top 5' : list.length ? `top ${list.length}` : ''} rejected offers of ${yr}</h3>${list.length ? pngBtn('worst-offers', `Worst offers of ${yr}`, 'worst-offers') : ''}</div>
-      ${list.length ? `<p class="lede">${total} of your offers were turned down this year. These five asked for the most: the percentage is how much more KTC value you'd have received than given, at the time and with today's values.</p>${cards}` : '<p class="muted">No rejected offers this year. Either you\'re a fair dealer or nobody answers you.</p>'}
+  const copy = mode === 'cadet'
+    ? { h: 'Space cadet offers', title: `Space cadet offers of ${yr}`, file: 'space-cadet-offers',
+        lede: `${total} of your offers were turned down this year. These asked for the most: the percentage is how much more KTC value you'd have received than given, when you sent it and with today's values.`,
+        none: 'No rejected offers this year.' }
+    : { h: 'Lucky they said no', title: `Lucky they said no: ${yr}`, file: 'lucky-they-said-no',
+        lede: `${total} of your offers were turned down this year. These are the ones you'd be losing on today: the percentage is how much less KTC value you'd hold now than you gave up. Values show then → now.`,
+        none: `None of your ${total} rejected offers would be losing value for you today. Every no this year cost you.` };
+  const seg = `<span class="tseg2"><button class="${mode === 'lucky' ? 'on' : ''}" data-action="worstMode" data-mode="lucky">Lucky they said no</button><button class="${mode === 'cadet' ? 'on' : ''}" data-action="worstMode" data-mode="cadet">Space cadet offers</button></span>`;
+  return `<div class="sec-h"><h2>Worst offers of ${yr}</h2>${seg}</div>
+    <div class="card wo" id="worst-offers"><div class="sec-h"><h3 style="margin:0">${esc(team(m.me).name)}: ${copy.h.toLowerCase()}${list.length ? `, top ${list.length}` : ''}</h3>${list.length ? pngBtn('worst-offers', copy.title, copy.file) : ''}</div>
+      ${list.length ? `<p class="lede">${copy.lede}</p>${cards}` : `<p class="muted">${total ? copy.none : 'No rejected offers this year.'}</p>`}
     </div>`;
 }
 
@@ -5286,6 +5306,7 @@ const actions = {
   votHi(el) { const v = S.ui.vot; v.sel ||= []; if (el.dataset.rid === '') v.sel = []; else { const r = Number(el.dataset.rid); v.sel = v.sel.includes(r) ? v.sel.filter((x) => x !== r) : [...v.sel, r]; } render(); },
   votSort(el) { S.ui.vot.sort = el.dataset.key; render(); },
   votPos(el) { const p = el.dataset.pos; S.ui.vot.pos[p] = !S.ui.vot.pos[p]; if (!Object.values(S.ui.vot.pos).some(Boolean)) S.ui.vot.pos[p] = true; render(); },
+  worstMode(el) { S.ui.worstMode = el.dataset.mode; render(); },
   votWhen(el) { S.ui.vot.when = el.dataset.when; render(); },
   votFrom(el) { S.ui.vot.from = el.dataset.from; render(); },
   votTrades(el) { S.ui.sumHi = Number(el.dataset.rid); location.hash = '#summary'; setTimeout(() => { const r = document.getElementById('sum-hl'); if (r) r.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 120); },
