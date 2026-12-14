@@ -156,7 +156,7 @@ function drawFrame(ctx, W, H, HEADER, FOOT, spec, art) {
   ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = GOLD2; ctx.font = font(18, 800);
   ctx.fillText(spec.eyebrow.toUpperCase().split('').join(' '), cx, 262);
-  ribbon(ctx, cx, 278, spec.title.toUpperCase(), { size: 40 });
+  ribbon(ctx, cx, 278, spec.title.toUpperCase(), { size: spec.titleSize || 40 });
   ctx.fillStyle = MUTED; ctx.font = font(19, 500); ctx.textAlign = 'center';
   ctx.fillText(spec.subtitle, cx, 404);
 
@@ -694,6 +694,44 @@ export async function drawLedger(spec) {
   let ny = y + 10;
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.font = font(17, 500); ctx.fillStyle = MUTED;
   for (const t of spec.notes || []) { ctx.fillText(t, PAD + 6, ny); ny += 30; }
+  drawFooter(ctx, W, H, FOOT, spec, art);
+  return c;
+}
+
+// ---- one card from the page, as a poster -------------------------------------------------------
+
+/**
+ * A card rendered from the page (lib/pageshot.js elementToImage) set in the shared poster frame:
+ * header art, the league crest, the title on the gold ribbon, the card on a panel, footer art.
+ *
+ * spec = { title, eyebrow, subtitle, banner (1–5, or none for the trophy art), body: Image, bodyW }
+ */
+export const CARD_POSTER_W = BASE_W, CARD_BODY_W = BASE_W - 2 * PAD - 2 * 44;
+
+export async function drawCardPoster(spec) {
+  const W = BASE_W, HEADER = 430, FOOT = 230, IN = 44;
+  const art = await loadArt();
+  const bw = CARD_BODY_W, bh = Math.round(spec.body.height * bw / spec.body.width);
+  const panelY = HEADER + 6, panelH = bh + 2 * IN;
+  const H = panelY + panelH + FOOT;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const ctx = c.getContext('2d');
+  // Long titles shrink so the ribbon and its tails stay on the poster.
+  let size = 40;
+  for (; size > 24; size -= 2) { ctx.font = font(size, 900); if (ctx.measureText(spec.title.toUpperCase()).width + 92 + size * 2.6 <= 900) break; }
+  drawFrame(ctx, W, H, HEADER, FOOT, { ...spec, titleSize: size }, art);
+  // the card: a glass panel with a gold hairline and a gold cap
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = 40; ctx.shadowOffsetY = 14;
+  ctx.fillStyle = 'rgba(24,9,52,.93)'; rr(ctx, PAD, panelY, W - 2 * PAD, panelH, 26); ctx.fill();
+  ctx.restore();
+  const sheen = ctx.createLinearGradient(0, panelY, 0, panelY + 260);
+  sheen.addColorStop(0, 'rgba(140,82,255,.20)'); sheen.addColorStop(1, 'rgba(140,82,255,0)');
+  ctx.fillStyle = sheen; rr(ctx, PAD, panelY, W - 2 * PAD, panelH, 26); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,215,104,.55)'; ctx.lineWidth = 2; rr(ctx, PAD, panelY, W - 2 * PAD, panelH, 26); ctx.stroke();
+  ctx.fillStyle = goldGrad(ctx, panelY - 3, 6); rr(ctx, PAD + 60, panelY - 3, 220, 6, 3); ctx.fill();
+  ctx.drawImage(spec.body, PAD + IN, panelY + IN, bw, bh);
   drawFooter(ctx, W, H, FOOT, spec, art);
   return c;
 }
