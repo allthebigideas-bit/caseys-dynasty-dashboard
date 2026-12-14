@@ -1,4 +1,5 @@
 import { gate, lock } from '../splash/gate.js';
+import { projectBracket } from '../lib/bracket.js';
 import { downloadPoster, drawMockDraft, downloadCanvas, drawLedger } from './poster.js';
 import { createSync, NEED_TEAM } from '../lib/sync.js';
 import { networkSleeper } from '../lib/sleeper-port.js';
@@ -369,7 +370,7 @@ function renderSide() {
   const armed = !!(p && p.run);
   const item = (href, ic, label, on, extra = '') => `<a href="${href}" class="${on ? 'on' : ''}">${icon(ic)}<span>${esc(label)}</span>${extra}</a>`;
   const mgrSub = m && (S.ui.open.managers || r.page === 'manager') ? `<div class="sub">${[...m.teams].sort((a, b) => b.posture.score - a.posture.score).map((t) => `<a href="#manager/${t.rid}" class="${r.page === 'manager' && Number(r.id) === t.rid ? 'on' : ''}"><span class="dot" style="background:${t.posture.tone === 'buy' ? 'var(--violet)' : t.posture.tone === 'sell' ? 'var(--red)' : 'var(--faint)'}"></span>${esc(t.name)}${t.avoid ? ' ' + icon('note') : ''}</a>`).join('')}</div>` : '';
-  const tradeSub = S.ui.open.trades || r.page === 'trades' || r.page === 'summary' ? `<div class="sub"><a href="#summary" class="${r.page === 'summary' ? 'on' : ''}">Trade summary</a>${[['ledger', 'League trades'], ['offers', 'My offers'], ['incoming', 'Offers to you'], ['lab', 'Trade lab'], ['finder', 'Trade finder'], ['week', 'This week']].map(([id, l]) => `<a href="#trades/${id}" class="${r.page === 'trades' && (r.id || 'ledger') === id ? 'on' : ''}">${esc(l)}${id === 'offers' && pend ? ` <span class="pill sell" style="padding:0 6px">${pend}</span>` : ''}</a>`).join('')}</div>` : '';
+  const tradeSub = S.ui.open.trades || r.page === 'trades' || r.page === 'summary' ? `<div class="sub"><a href="#summary" class="${r.page === 'summary' ? 'on' : ''}">Trade summary</a>${[['ledger', 'League trades'], ['offers', 'My offers'], ['worst', 'Worst offers'], ['incoming', 'Offers to you'], ['lab', 'Trade lab'], ['finder', 'Trade finder'], ['week', 'This week']].map(([id, l]) => `<a href="#trades/${id}" class="${r.page === 'trades' && (r.id || 'ledger') === id ? 'on' : ''}">${esc(l)}${id === 'offers' && pend ? ` <span class="pill sell" style="padding:0 6px">${pend}</span>` : ''}</a>`).join('')}</div>` : '';
   $('#side').innerHTML = `
     <a class="logo big" href="#overview" title="Right-click to change the logo"><img src="${esc(crestSrc())}" alt="${esc((L && L.name) || "Casey's Dynasty League")}"></a>
     ${switcher(L, me)}
@@ -377,6 +378,7 @@ function renderSide() {
     <nav class="nav">
       ${item('#gameday', 'live', 'Game day', r.page === 'gameday', anyLive((S.gd.data[S.gd.week] || {}).games || {}) ? '<span class="badge" style="background:var(--green)">live</span>' : '')}
       ${item('#season', 'trophy', 'Season table', r.page === 'season')}
+      ${item('#bracket', 'flag', 'Playoff bracket', r.page === 'bracket')}
       ${item('#overview', 'home', 'Overview', r.page === 'overview')}
       ${item('#valuetime', 'chart', 'Value over time', r.page === 'valuetime' || r.page === 'ledger')}
       ${r.page === 'valuetime' || r.page === 'ledger' ? `<div class="sub"><a href="#ledger" class="${r.page === 'ledger' ? 'on' : ''}">Team ledger</a></div>` : ''}
@@ -469,6 +471,7 @@ function render() {
       case 'valuetime': html = viewValueTime(); break;
       case 'ledger': html = viewLedger(r.id); break;
       case 'season': html = viewSeason(); break;
+      case 'bracket': html = viewBracket(); break;
       case 'manager': html = viewManager(Number(r.id)); break;
       case 'trades': html = viewTrades(r.id || 'ledger'); break;
       case 'demand': html = viewDemand(); break;
@@ -548,7 +551,9 @@ const moodOf = (t) => (t && ((t.playoffOdds != null && t.playoffOdds >= 0.5) || 
 
 function viewOverview() {
   const m = S.model;
-  const me = team(m.me);
+  // Playoff odds follow this week's live games, the same numbers as the Season table.
+  seasonPoll();
+  const me = { ...team(m.me), ...(seasonTeams().teams.find((t) => t.rid === m.me) || {}) };
   const pend = m.pending.filter((o) => !o.fromMe).length;
   const left = m.league.deadline && m.league.week <= m.league.deadline ? m.league.deadline - m.league.week : null;
   const myIds = new Set(team(m.me).roster.players || []);
@@ -746,6 +751,64 @@ function seasonTeams() {
   return { live, teams: live ? S.model.teams.map((t) => ({ ...t, ...live.sim[t.rid] })) : S.model.teams };
 }
 
+// ---- projected playoff bracket -----------------------------------------------------------------
+// Seeds from the same simulation as the Season table (playoff chances, then average seed), each
+// game decided by the same win chance, and the bracket played out 4,000 times.
+function viewBracket() {
+  const m = S.model;
+  seasonPoll();
+  const { live, teams } = seasonTeams();
+  const st = (S.raw.league.settings || {});
+  const pN = Math.min(m.league.playoffTeams || 6, teams.length);
+  const start = st.playoff_week_start || m.league.regEnd + 1;
+  const rType = st.playoff_round_type || 0; // 0: a week a round, 1: two-week final, 2: two weeks a round
+  const reseed = st.playoff_seed_type === 1;
+  const standing = Object.fromEntries([...teams].sort((a, b) => b.w - a.w || b.pf - a.pf).map((t, i) => [t.rid, i + 1]));
+  const avgSeed = (t) => (t.seedOdds ? t.seedOdds.reduce((s2, p, i) => s2 + p * (i + 1), 0) : standing[t.rid]);
+  const done = m.league.week > m.league.regEnd || (S.raw.nfl.seasonType && S.raw.nfl.seasonType !== 'regular');
+  const order = [...teams].sort((a, b) => done ? standing[a.rid] - standing[b.rid] : (b.playoffOdds ?? -1) - (a.playoffOdds ?? -1) || avgSeed(a) - avgSeed(b) || standing[a.rid] - standing[b.rid]);
+  const seeds = order.slice(0, pN).map((t) => t.rid);
+  const byRid = Object.fromEntries(teams.map((t) => [t.rid, t]));
+  const winP = (a, b) => { const A = byRid[a], B = byRid[b]; return normCdf(((A.strength || 0) - (B.strength || 0)) / Math.sqrt((A.sd || 22) ** 2 + (B.sd || 22) ** 2)); };
+  const br = projectBracket(seeds, winP, { reseed });
+  if (!br) return '<div class="card"><p class="muted">Not enough teams for a bracket.</p></div>';
+  const R = br.rounds.length;
+  const names = R === 1 ? ['Final'] : R === 2 ? ['Semifinals', 'Final'] : R === 3 ? ['Quarterfinals', 'Semifinals', 'Final'] : br.rounds.map((_, i) => (i === R - 1 ? 'Final' : i === R - 2 ? 'Semifinals' : `Round ${i + 1}`));
+  if (R === 3 && pN === 6) names[0] = 'Wild card';
+  const weeksOf = (r) => { const w0 = start + (rType === 2 ? 2 * r : r); return rType === 2 || (rType === 1 && r === R - 1) ? `Weeks ${w0}–${w0 + 1}` : `Week ${w0}`; };
+  const top = (dist) => { const e = Object.entries(dist).sort((a, b) => b[1] - a[1])[0]; return e ? { rid: Number(e[0]), p: e[1] } : null; };
+  const line = (x, opp, sure) => {
+    if (!x) return `<div class="bk-team bye"><span class="bk-seed"></span><span class="muted">Bye</span></div>`;
+    const t = byRid[x.rid], o = br.odds[x.rid];
+    const wp = opp ? winP(x.rid, opp.rid) : null;
+    return `<div class="bk-team ${t.isMe ? 'me' : ''}"><span class="bk-seed">${o.seed}</span>${teamAvatar(t)}<span class="bk-name">${tlink(x.rid)}${!sure && x.p < 0.995 ? `<span class="faint small">${pct(x.p)} to get here</span>` : ''}</span><b class="bk-p ${wp != null ? (wp >= 0.5 ? 'up' : 'down') : ''}">${wp != null ? pct(wp) : ''}</b></div>`;
+  };
+  const cols = br.rounds.map((ms, r) => `<div class="bk-col"><div class="bk-h"><b>${names[r]}</b><span class="faint small">${weeksOf(r)}</span></div><div class="bk-ms">${ms.map((mt) => {
+    const a = top(mt.a), b = top(mt.b);
+    return `<div class="bk-m">${line(a, b, r === 0)}${line(b, a, r === 0)}</div>`;
+  }).join('')}</div></div>`).join('');
+  const champ = Object.entries(br.odds).sort((a, b) => b[1].champ - a[1].champ)[0];
+  const ct = byRid[champ[0]];
+  const champCol = `<div class="bk-col bk-champ"><div class="bk-h"><b>Champion</b><span class="faint small">most likely</span></div><div class="bk-ms"><div class="bk-m bk-cup ${ct.isMe ? 'me' : ''}">${icon('trophy')}${teamAvatar(ct)}<b>${tlink(ct.rid)}</b><span class="muted small">${pct(champ[1].champ)} to win it all</span></div></div></div>`;
+  const rows = seeds.map((rid) => {
+    const t = byRid[rid], o = br.odds[rid];
+    const sureSeed = t.seedOdds ? t.seedOdds[o.seed - 1] : null;
+    return `<tr class="${t.isMe ? 'me' : ''}"><td class="num"><b>${o.seed}</b></td><td><div class="who">${teamAvatar(t)}${tlink(rid)}</div></td><td class="num">${t.w}-${t.l}${t.t ? `-${t.t}` : ''}</td>
+      <td class="num">${done || sureSeed == null ? '—' : pct(sureSeed)}</td>
+      ${o.reach.slice(1).map((v, i) => `<td class="${i === R - 1 ? 'grp' : ''}"><div class="oddcell"><span>${pct(v)}</span>${bar(v, i === R - 1 ? 'gold' : v >= 0.5 ? 'green' : 'orange')}</div></td>`).join('')}</tr>`;
+  }).join('');
+  const reachH = br.rounds.slice(1).map((_, i) => `<th>Reach ${names[i + 1].toLowerCase()}</th>`).join('') + '<th class="grp">Win title</th>';
+  const bubble = order.slice(pN - 2, pN + 2).filter((t) => t.playoffOdds != null && t.playoffOdds > 0.02 && t.playoffOdds < 0.98);
+  return `<div class="sec-h"><h2>Projected playoff bracket</h2><span class="muted small">${pN} teams · ${reseed ? 're-seeded each round' : 'fixed bracket'} · ${done ? 'seeds are final' : `seeds projected${live ? ' with this week\'s live games' : ''}`}</span></div>
+    ${bubble.length && !done ? `<div class="notice">Still on the bubble: ${bubble.map((t) => `${esc(t.name)} ${pct(t.playoffOdds)}`).join(' · ')}. The bracket uses the most likely seeds.</div>` : ''}
+    <div class="card" id="bracket-card"><div class="sec-h"><h3 style="margin:0">${esc(m.league.name || S.raw.league.name || '')} playoffs</h3>${pngBtn('bracket-card', 'Projected playoff bracket', 'playoff-bracket')}</div>
+      <div class="scroll"><div class="bk" style="--rounds:${R + 1}">${cols}${champCol}</div></div>
+      <h3 style="margin-top:18px">Title odds</h3>
+      <div class="scroll"><table class="t season"><thead><tr><th class="num">Seed</th><th>Team</th><th class="num">Record</th><th class="num" title="Chance this team ends up in exactly this seed">Seed odds</th>${reachH}</tr></thead><tbody>${rows}</tbody></table></div>
+      <p class="faint small" style="margin:10px 0 0">The bracket is played out 4,000 times from these seeds. Each game uses the same win chance as the Season table: each team's best-lineup strength and how much it swings week to week. Later rounds show the likeliest team from each side, with its chance to get there; the percentage on the right of each line is its chance to win that game.</p>
+    </div>`;
+}
+
 function viewSeason() {
   const m = S.model;
   const st = S.ui.season;
@@ -764,7 +827,9 @@ function viewSeason() {
     const avgSeed = t.seedOdds ? t.seedOdds.reduce((s2, p, i) => s2 + p * (i + 1), 0) : null;
     return { t, rid: t.rid, name: t.name, standing: standing[t.rid], record: t.w - t.l + t.pf / 1e5, pf: t.pf, pa: t.pa || 0, maxpf: t.maxPf || 0, eff: t.eff, allPlay: t.allPlay ? t.allPlay.w / Math.max(1, t.allPlay.w + t.allPlay.l + t.allPlay.t) : null, best: t.bestNow || 0, strength: t.strength, sos: t.sos, projW, projL: games + left - projW, playoffOdds: t.playoffOdds ?? -1, bye: t.byeOdds ?? -1, top: t.topSeed ?? -1, avgSeed, streak, left };
   });
-  rows.sort((a, b) => { const va = a[st.key], vb = b[st.key]; return (typeof va === 'string' ? va.localeCompare(vb) : (va ?? -1e9) - (vb ?? -1e9)) * st.dir; });
+  // Ties (every clinched team at 100%, every eliminated one at 0%) fall back to the
+  // projected seed, then today's standing, so the rows read 1 to n.
+  rows.sort((a, b) => { const va = a[st.key], vb = b[st.key]; const d = (typeof va === 'string' ? va.localeCompare(vb) : (va ?? -1e9) - (vb ?? -1e9)) * st.dir; return d || (a.avgSeed ?? 99) - (b.avgSeed ?? 99) || a.standing - b.standing; });
   const th = (key, label, cls = 'num', title = '') => `<th class="${cls} sortable ${st.key === key ? 'on' : ''}" data-action="seasonSort" data-key="${key}" title="${esc(title)}">${label}${st.key === key ? (st.dir < 0 ? ' ↓' : ' ↑') : ''}</th>`;
   const res = (t, w) => {
     const r = (t.results || []).find((x) => x.w === w);
@@ -801,7 +866,7 @@ function viewSeason() {
       ${m.teams[0].byeOdds != null ? `<td>${oddsCell(r.bye)}</td>` : ''}
       <td>${oddsCell(r.top)}</td>
     </tr>`).join('');
-  return `<div class="sec-h"><h2>Season table</h2><span class="row" style="gap:10px"><button class="btn sm primary" data-action="exportSeason">${icon('download')}Export PNG</button></span></div><div class="row" style="margin:-4px 0 10px"><span class="muted small">${n} teams · top ${pN} make the playoffs${m.teams[0].byeOdds != null ? ' · top 2 get a bye' : ''} · regular season ends week ${regEnd} · ${esc(orderNote)}</span>${live ? `<span class="muted small season-live">${live.on ? '<span class="gd-dot"></span>' : ''}Week ${live.week} ${live.on ? 'live' : 'scores'} · updated ${esc(new Date(live.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}</span>` : ''}</div>
+  return `<div class="sec-h"><h2>Season table</h2><span class="row" style="gap:10px"><a class="btn sm" href="#bracket">${icon('flag')}Playoff bracket</a><button class="btn sm primary" data-action="exportSeason">${icon('download')}Export PNG</button></span></div><div class="row" style="margin:-4px 0 10px"><span class="muted small">${n} teams · top ${pN} make the playoffs${m.teams[0].byeOdds != null ? ' · top 2 get a bye' : ''} · regular season ends week ${regEnd} · ${esc(orderNote)}</span>${live ? `<span class="muted small season-live">${live.on ? '<span class="gd-dot"></span>' : ''}Week ${live.week} ${live.on ? 'live' : 'scores'} · updated ${esc(new Date(live.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}</span>` : ''}</div>
     <div class="card"><div class="scroll"><table class="t season">
       <thead>
         <tr class="grp-h"><th colspan="3"></th><th colspan="${weeks.length}">Results · faded = projected (small number = % to win)${live ? ` · week ${live.week} outlined = live` : ''}</th><th colspan="5" class="grp">Scoring</th><th colspan="2" class="grp">Strength</th><th colspan="${m.teams[0].byeOdds != null ? 5 : 4}" class="grp">Projection</th></tr>
@@ -2405,9 +2470,42 @@ function dealingsCard(t) {
   </div>`;
 }
 
+// Your five greediest offers of the year that got turned down, ranked by how much
+// they asked for in your favour (KTC at the time), with what they'd be worth today.
+function worstOffers(m, n = 5) {
+  const yr = new Date().getFullYear(), from = new Date(yr, 0, 1).getTime();
+  return m.offers
+    .filter((o) => o.fromMe && (o.rejectedBy === 'them' || o.status === 'rejected') && o.created >= from && o.myThen != null)
+    .sort((a, b) => b.myThen - a.myThen)
+    .slice(0, n);
+}
+
+function viewWorstOffers() {
+  const m = S.model;
+  const list = worstOffers(m);
+  const yr = new Date().getFullYear();
+  const tier = (v) => (v >= 0.6 ? ['Highway robbery', 'sell'] : v >= 0.3 ? ['Lowball', 'warn'] : v >= 0.15 ? ['Big ask', 'mid'] : ['Fair-ish, still a no', 'good']);
+  const side = (o, r) => (o.recv[r] || []).map((a) => `<li><span>${esc(a.kind === 'pick' ? a.label : a.name)}${a.kind === 'pick' ? '' : ` <span class="faint">${esc(a.pos || '')}</span>`}</span><b>${k((o.thenVals && o.thenVals[a.key]) ?? a.v)}</b></li>`).join('') || '<li class="faint">nothing</li>';
+  const cards = list.map((o, i) => {
+    const [label, tone] = tier(o.myThen);
+    return `<div class="wo-row">
+      <div class="wo-rank">${i + 1}</div>
+      <div class="wo-main">
+        <div class="wo-head"><div class="who">${teamAvatar(team(o.other))}<div><b>To ${esc(tname(o.other))}</b><div class="meta">${esc(dateStr(o.created))}</div></div></div>
+          <span class="pill ${tone}">${label}</span><span class="wo-ask">${signPct(o.myThen)}<small>your edge, then</small></span><span class="wo-ask ${o.myNow != null && o.myNow < 0 ? 'down' : ''}">${signPct(o.myNow)}<small>today</small></span></div>
+        <div class="wo-sides"><div><h4>You'd get</h4><ul>${side(o, m.me)}</ul></div><div><h4>You'd give</h4><ul>${side(o, o.other)}</ul></div></div>
+      </div></div>`;
+  }).join('');
+  const total = m.offers.filter((o) => o.fromMe && (o.rejectedBy === 'them' || o.status === 'rejected') && o.created >= new Date(yr, 0, 1).getTime()).length;
+  return `<div class="sec-h"><h2>Worst offers of ${yr}</h2><span class="muted small">Your offers that got rejected, ranked by how far they leaned your way</span></div>
+    <div class="card wo" id="worst-offers"><div class="sec-h"><h3 style="margin:0">${esc(team(m.me).name)}'s ${list.length === 5 ? 'top 5' : list.length ? `top ${list.length}` : ''} rejected offers of ${yr}</h3>${list.length ? pngBtn('worst-offers', `Worst offers of ${yr}`, 'worst-offers') : ''}</div>
+      ${list.length ? `<p class="lede">${total} of your offers were turned down this year. These five asked for the most: the percentage is how much more KTC value you'd have received than given, at the time and with today's values.</p>${cards}` : '<p class="muted">No rejected offers this year. Either you\'re a fair dealer or nobody answers you.</p>'}
+    </div>`;
+}
+
 function viewTrades(sub) {
   const m = S.model;
-  const subs = [['ledger', 'League trades'], ['offers', `My offers${m.pending.length ? ` (${m.pending.length})` : ''}`], ['incoming', 'Offers to you'], ['lab', 'Trade lab'], ['finder', 'Trade finder'], ['week', 'This week']];
+  const subs = [['ledger', 'League trades'], ['offers', `My offers${m.pending.length ? ` (${m.pending.length})` : ''}`], ['worst', 'Worst offers'], ['incoming', 'Offers to you'], ['lab', 'Trade lab'], ['finder', 'Trade finder'], ['week', 'This week']];
   const nav = `<nav class="subtabs">${subs.map(([id, l]) => `<a href="#trades/${id}" class="${id === sub ? 'on' : ''}">${esc(l)}</a>`).join('')}</nav>`;
   const scaleNote = '<p class="lede">Grades use each side\'s share of the combined value, with KTC\'s value adjustment for uneven deals. Within ±5% is a fair B. A+ and F are for blowouts (one side getting more than twice as much). "At trade" grades use values from the week of the trade (KTC itself for trades under 10 days old); "today" is hindsight with today\'s KTC values. KTC adds a bonus to the side that receives the best single player, so when two players swap places in value the grades can flip.</p>';
   if (sub === 'offers') {
@@ -2416,6 +2514,7 @@ function viewTrades(sub) {
   }
   if (sub === 'lab') return nav + viewLab();
   if (sub === 'incoming') return nav + viewIncoming();
+  if (sub === 'worst') return nav + offersNotice() + viewWorstOffers();
   if (sub === 'week') return nav + viewWeekFinder();
   if (sub === 'finder') {
     const o = m.finderOpts || {};
@@ -2726,7 +2825,7 @@ function viewGameDay() {
 // on the Season table. Null on any other page.
 function gdPollWeek() {
   const page = route().page;
-  return !S.raw ? null : page === 'gameday' ? S.gd.week : page === 'season' ? seasonLiveWeek() : null;
+  return !S.raw ? null : page === 'gameday' ? S.gd.week : (page === 'season' || page === 'overview') ? seasonLiveWeek() : null;
 }
 
 // After a failed update, wait a polling interval before trying again.
@@ -2880,6 +2979,51 @@ async function wideLoad() {
   if (route().page === 'wide') render();
 }
 
+// ---- small SVG charts for the Sleeper-wide page --------------------------------------------------
+// One percent axis, thin bars with rounded tops, a native tooltip on every bar, and your team in gold.
+const svgEsc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const SERIES = ['var(--violet-2)', 'var(--blue)'];
+
+// Grouped columns: groups [{ label, vals: [v0, v1], tips: [..] }], two series on one 0–max scale.
+function wideColumns(groups, names, { max = null, ref = null, refLabel = '' } = {}) {
+  const W = 560, H = 220, L = 38, R = 8, T = 14, B = 34;
+  const all = groups.flatMap((g) => g.vals).filter((v) => v != null);
+  if (!all.length) return '';
+  const top = max || Math.min(1, Math.ceil((Math.max(...all, ref || 0) + 0.05) * 10) / 10);
+  const y = (v) => T + (H - T - B) * (1 - v / top);
+  const gw = (W - L - R) / groups.length, ns = names.length, bw = Math.min(34, (gw - 18) / ns);
+  const ticks = [0, top / 2, top].map((v) => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)" stroke-width="1"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="var(--faint)">${Math.round(v * 100)}%</text>`).join('');
+  const bars = groups.map((g, gi) => {
+    const x0 = L + gi * gw + (gw - bw * ns - 2 * (ns - 1)) / 2;
+    return g.vals.map((v, si) => {
+      if (v == null) return '';
+      const x = x0 + si * (bw + 2), yy = y(v), h = Math.max(1, y(0) - yy), r = Math.min(4, bw / 2, h);
+      // Your group: gold when there's one series; with two, the series colours stay and get a gold outline.
+      const col = g.me && ns === 1 ? 'var(--gold)' : SERIES[si];
+      const ring = g.me && ns > 1 ? ' stroke="var(--gold)" stroke-width="2"' : '';
+      return `<g><title>${svgEsc(`${g.label} · ${names[si]}: ${(v * 100).toFixed(1)}%${g.tips && g.tips[si] ? ` · ${g.tips[si]}` : ''}`)}</title><path d="M${x},${y(0)} V${yy + r} Q${x},${yy} ${x + r},${yy} H${x + bw - r} Q${x + bw},${yy} ${x + bw},${yy + r} V${y(0)} Z" fill="${col}"${ring}/></g>`;
+    }).join('') + `<text x="${L + gi * gw + gw / 2}" y="${H - B + 16}" text-anchor="middle" font-size="11" fill="${g.me ? 'var(--gold-2)' : 'var(--muted)'}" font-weight="${g.me ? 700 : 500}">${svgEsc(g.me ? `${g.label} · you` : g.label)}</text>`;
+  }).join('');
+  const refLine = ref != null ? `<line x1="${L}" x2="${W - R}" y1="${y(ref)}" y2="${y(ref)}" stroke="var(--gold)" stroke-dasharray="4 4" stroke-width="1.5"/><text x="${W - R}" y="${y(ref) - 5}" text-anchor="end" font-size="11" fill="var(--note-t)">${svgEsc(refLabel)}</text>` : '';
+  const legend = ns > 1 ? `<div class="wchart-legend">${names.map((n, i) => `<span><i style="background:${SERIES[i]}"></i>${esc(n)}</span>`).join('')}</div>` : '';
+  return `<div class="wchart">${legend}<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(names.join(' and '))} by group">${ticks}${refLine}${bars}</svg></div>`;
+}
+
+// Diverging bars around zero: rows [{ label, v, me, tip }], positive to the right.
+function wideDiverge(rows, { posLabel = '', negLabel = '' } = {}) {
+  const W = 560, rowH = 24, L = 130, R = 10, T = 22;
+  const H = T + rows.length * rowH + 6;
+  const m = Math.max(1, ...rows.map((r) => Math.abs(r.v)));
+  const cx = L + (W - L - R) / 2, sx = ((W - L - R) / 2 - 30) / m;
+  const body = rows.map((r, i) => {
+    const yy = T + i * rowH, w = Math.abs(r.v) * sx, x = r.v >= 0 ? cx : cx - w;
+    const col = r.v > 0 ? 'var(--blue)' : r.v < 0 ? 'var(--orange)' : 'var(--faint)';
+    return `<g><title>${svgEsc(r.tip || `${r.label}: ${r.v}`)}</title><text x="${L - 8}" y="${yy + 15}" text-anchor="end" font-size="12" fill="${r.me ? 'var(--gold-2)' : 'var(--text-2)'}" font-weight="${r.me ? 700 : 500}">${svgEsc(r.label)}</text>${w ? `<rect x="${x}" y="${yy + 4}" width="${w}" height="${rowH - 10}" rx="3" fill="${col}" ${r.me ? 'stroke="var(--gold)" stroke-width="2"' : ''}/>` : ''}<text x="${r.v >= 0 ? cx + w + 6 : cx - w - 6}" y="${yy + 15}" text-anchor="${r.v >= 0 ? 'start' : 'end'}" font-size="11" fill="var(--muted)">${r.v > 0 ? '+' : ''}${r.v}</text></g>`;
+  }).join('');
+  const axis = `<line x1="${cx}" x2="${cx}" y1="${T - 4}" y2="${H}" stroke="var(--line-2)"/><text x="${cx - 8}" y="12" text-anchor="end" font-size="11" fill="var(--warn-t)">◀ ${svgEsc(negLabel)}</text><text x="${cx + 8}" y="12" font-size="11" fill="var(--blue-t)">${svgEsc(posLabel)} ▶</text>`;
+  return `<div class="wchart wchart-div"><svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(posLabel)} versus ${esc(negLabel)} by team">${axis}${body}</svg></div>`;
+}
+
 function viewWide() {
   const w = S.wide, d = w.data, m = S.model;
   const due = (!d && !w.err) || (d && Date.now() - w.at > 12 * 3600e3) || w.prevFor !== S.raw.league.league_id;
@@ -2902,6 +3046,9 @@ function viewWide() {
   const groupTable = (groups, extraH, extraTd) => `<table class="t wide-t"><thead><tr><th></th><th class="num">Win rate</th><th></th><th class="num">Made playoffs</th><th class="num">${extraH}</th><th class="num">Teams</th></tr></thead><tbody>${groups.map((g) => `<tr><td>${esc(g.label)}</td><td class="num"><b>${ok(g) ? p1(g.winPct) : '—'}</b></td><td style="width:26%">${ok(g) ? bar((g.winPct - 0.3) / 0.4, g.winPct >= 0.5 ? 'green' : 'orange') : ''}</td><td class="num">${ok(g) ? p1(g.playoff) : '—'}</td><td class="num">${ok(g) ? extraTd(g) : '—'}</td><td class="num faint">${g.n.toLocaleString()}</td></tr>`).join('')}</tbody></table>`;
   // One row per rank or slot: share that finished in the top half.
   const rankTable = (rows, key, label, mark = () => false) => `<table class="t wide-t"><thead><tr><th>${label}</th><th class="num">Finished top half</th><th></th><th class="num">Win rate</th><th class="num">Teams</th></tr></thead><tbody>${rows.map((g) => `<tr class="${mark(g[key]) ? 'me' : ''}"><td>${ordinal(g[key])}</td><td class="num"><b>${ok(g) ? p1(g.topHalf) : '—'}</b></td><td style="width:34%">${ok(g) ? bar(g.topHalf, g.topHalf >= 0.5 ? 'green' : 'orange') : ''}</td><td class="num">${ok(g) ? p1(g.winPct) : '—'}</td><td class="num faint">${g.n.toLocaleString()}</td></tr>`).join('')}</tbody></table>`;
+  // Charts above each table: the playoff rate per quarter (yours in gold), the top-half rate per rank.
+  const quarterChart = (groups, labels, myQ) => wideColumns(groups.map((g, i) => ({ label: labels[i], me: myQ === i + 1, vals: ok(g) ? [g.winPct, g.playoff] : [null, null] })), ['Win rate', 'Made playoffs']);
+  const rankChart = (rows, key, mark) => (rows.some(ok) ? wideColumns(rows.map((g) => ({ label: ordinal(g[key]), me: mark(g[key]), vals: [ok(g) ? g.topHalf : null], tips: [`${g.n.toLocaleString()} teams`] })), ['Finished top half'], { ref: 0.5, refLabel: 'coin flip' }) : '');
   const pair = (rows, ranksIn) => { const g = rows.filter((x) => ranksIn.includes(x.rank)); const n = g.reduce((a, x) => a + x.n, 0); return n >= WIDE_MIN ? g.reduce((a, x) => a + x.topHalf * x.n, 0) / n : null; };
 
   const [cm, others] = d.commish;
@@ -2922,6 +3069,7 @@ function viewWide() {
       <td class="num">${r.eff != null ? p1(r.eff) : '—'}</td>
       <td class="num">${r.prev ? ordinal(r.prev) : '—'}</td><td class="num">${ok(prevG) ? p1(prevG.topHalf) : '—'}</td></tr>`;
   }).join('');
+  const luckChart = wideDiverge([...me].map((r) => ({ label: tname(r.rid), me: r.rid === m.me, v: r.pfRank - r.standing, tip: `${tname(r.rid)}: ${ordinal(r.pfRank)} in points, ${ordinal(r.standing)} in the standings` })).sort((a, b) => b.v - a.v), { posLabel: 'Lucky schedule', negLabel: 'Unlucky schedule' });
   const when = d.at ? dateStr(new Date(d.at).getTime()) : '';
   const c = d.counts;
   const mix = Object.entries(c.byType || {}).sort((a, b) => b[1] - a[1]).map(([k2, v]) => `${v.toLocaleString()} ${k2}`).join(', ');
@@ -2930,27 +3078,32 @@ function viewWide() {
     ${w.err ? `<div class="notice">Couldn't refresh the sample (${esc(w.err)}). Showing the last one.</div>` : ''}
     <div class="card"><h3>What this is</h3><p class="lede">Finished regular seasons from Sleeper leagues of 8 to 14 teams (${esc(mix)}; seasons ${Object.keys(c.bySeason || {}).join(' and ')}), gathered a little more each night. The sample grows outward from this league's managers and their other leagues, so it leans toward dynasty and toward people who play a lot. These are averages, and they show what goes with winning, not what causes it: a busy manager and a winning one may simply be the same engaged person.</p></div>
     <div class="two" style="margin-top:14px">
-      <div class="card"><h3>Commissioners</h3>
+      <div class="card" id="wide-commish"><div class="sec-h"><h3 style="margin:0">Commissioners</h3>${pngBtn('wide-commish', 'Commissioners', 'commissioners')}</div>
         <p class="lede">${ok(cm) && ok(others) ? `Commissioners win <b>${p1(cm.winPct)}</b> of their games and make the playoffs <b>${p1(cm.playoff)}</b> of the time; everyone else, ${p1(others.winPct)} and ${p1(others.playoff)}. They also make ${cm.pickups > others.pickups ? 'more' : 'fewer'} pickups (${cm.pickups} a season against ${others.pickups}) and ${cm.trades > others.trades ? 'more' : 'fewer'} trades (${cm.trades} against ${others.trades}).` : 'Do the people who run leagues win more?'}</p>
+        ${wideColumns(d.commish.map((g) => ({ label: g.label, vals: ok(g) ? [g.winPct, g.playoff] : [null, null] })), ['Win rate', 'Made playoffs'])}
         ${groupTable(d.commish, 'Pickups', (g) => g.pickups)}
         <p class="small muted" style="margin:10px 0 0">In this league: ${commishIn.length ? commishIn.join(', ') : 'no commissioner owns a team'}.</p></div>
-      <div class="card"><h3>Pickups</h3>
+      <div class="card" id="wide-pickups"><div class="sec-h"><h3 style="margin:0">Pickups</h3>${pngBtn('wide-pickups', 'Pickups', 'pickups')}</div>
         <p class="lede">${ok(act[0]) && ok(act[3]) ? `Teams are grouped by how many players they added off waivers and free agency, within their own league. The most active quarter (about ${act[0].pickups} pickups a season) makes the playoffs <b>${p1(act[0].playoff)}</b> of the time; the least active quarter (about ${act[3].pickups}), <b>${p1(act[3].playoff)}</b>.` : 'Teams grouped by how many players they added off waivers and free agency, within their own league.'}${mine && mine.pickupRank ? ` You have made ${mine.pickups} this season, ${ordinal(mine.pickupRank)} most of ${nT}.` : ''}</p>
+        ${quarterChart(act, ['Q1 most', 'Q2', 'Q3', 'Q4 least'], mine && mine.pickupRank ? quarter(mine.pickupRank, nT) : null)}
         ${groupTable(act, 'Pickups', (g) => g.pickups)}</div>
-      <div class="card"><h3>Setting lineups</h3>
+      <div class="card" id="wide-lineups"><div class="sec-h"><h3 style="margin:0">Setting lineups</h3>${pngBtn('wide-lineups', 'Setting lineups', 'lineups')}</div>
         <p class="lede">${ok(lin[0]) && ok(lin[3]) ? `Teams are grouped by the share of their best-possible points they actually started. The best quarter (${p1(lin[0].eff)} of their maximum) makes the playoffs <b>${p1(lin[0].playoff)}</b> of the time; the worst (${p1(lin[3].eff)}), <b>${p1(lin[3].playoff)}</b>.` : 'Teams grouped by the share of their best-possible points they actually started.'}${mine && mine.eff != null ? ` You are at ${p1(mine.eff)}${mine.effRank ? `, ${ordinal(mine.effRank)} of ${nT}` : ''}.` : ''}</p>
+        ${quarterChart(lin, ['Q1 best', 'Q2', 'Q3', 'Q4 worst'], mine && mine.effRank ? quarter(mine.effRank, nT) : null)}
         ${groupTable(lin, 'Of maximum', (g) => p1(g.eff))}</div>
-      <div class="card"><h3>How much the schedule decides</h3>
+      <div class="card" id="wide-schedule"><div class="sec-h"><h3 style="margin:0">How much the schedule decides</h3>${pngBtn('wide-schedule', 'How much the schedule decides', 'schedule')}</div>
         <p class="lede">${sch.topScorersOut != null ? `In 12-team leagues, <b>${p1(sch.topScorersOut)}</b> of the six highest-scoring teams finish outside the top six, and ${p1(sch.lowScorersIn)} of the six lowest-scoring teams finish inside it.` : ''} ${sch.bySchedule.every((g) => g.n >= WIDE_MIN) ? `Against teams that scored the same, the easiest third of schedules (fewest points against) is worth <b>${sch.bySchedule[0].wins > 0 ? '+' : ''}${sch.bySchedule[0].wins}</b> wins over a ${sch.games}-game season and the hardest third ${sch.bySchedule[2].wins}.` : ''}${mine ? ` Your schedule is the ${ordinal(mine.paRank)} easiest of ${nT}; you are ${ordinal(mine.pfRank)} in points and ${ordinal(mine.standing)} in the standings.` : ''}</p>
+        ${rankChart(sch.byPf, 'rank', (r) => nT === 12 && mine && mine.pfRank === r)}
         ${rankTable(sch.byPf, 'rank', 'Rank in points scored', (r) => nT === 12 && mine && mine.pfRank === r)}</div>
-      <div class="card"><h3>Last season's finish, this season</h3>
+      <div class="card" id="wide-nextyear"><div class="sec-h"><h3 style="margin:0">Last season's finish, this season</h3>${pngBtn('wide-nextyear', 'Last season\'s finish, this season', 'last-season')}</div>
         <p class="lede">${isDyn ? 'Dynasty' : 'Redraft'} leagues of 12, by where the manager stood at the end of last regular season.${mid != null && low != null ? ` Teams that finished 7th or 8th reach the top half <b>${p1(mid)}</b> of the time the next season; teams that finished 11th or 12th, <b>${p1(low)}</b>${isDyn ? ', better rookie picks included' : ''}.` : ''}</p>
-        ${ny.some(ok) ? rankTable(ny, 'rank', 'Last season', (r) => nT === 12 && mine && mine.prev === r) : few}</div>
-      <div class="card"><h3>Draft slot</h3>
+        ${ny.some(ok) ? rankChart(ny, 'rank', (r) => nT === 12 && mine && mine.prev === r) + rankTable(ny, 'rank', 'Last season', (r) => nT === 12 && mine && mine.prev === r) : few}</div>
+      <div class="card" id="wide-draftslot"><div class="sec-h"><h3 style="margin:0">Draft slot</h3>${pngBtn('wide-draftslot', 'Draft slot', 'draft-slot')}</div>
         <p class="lede">Redraft leagues of 12 with a snake draft, by first-round pick.</p>
-        ${slotsOk ? rankTable(d.draftSlot, 'slot', 'Pick') : few}</div>
+        ${slotsOk ? rankChart(d.draftSlot, 'slot', () => false) + rankTable(d.draftSlot, 'slot', 'Pick') : few}</div>
     </div>
-    <div class="card" style="margin-top:14px"><h3>${esc(S.raw.league.name)} beside the sample</h3>
+    <div class="card" style="margin-top:14px" id="wide-league"><div class="sec-h"><h3 style="margin:0">${esc(S.raw.league.name)} beside the sample</h3>${pngBtn('wide-league', `${S.raw.league.name} beside the sample`, 'league-vs-sample')}</div>
+      ${luckChart}
       <p class="lede"><b>Schedule luck</b> is rank in points minus place in the standings: +2 means two places higher than the scoring says. <b>Schedule</b> ranks points against, 1st being the easiest. <b>Pickups</b> shows the quarter of the league (Q1 most active). The last column is how often teams that finished there last season reached the top half the next, in the sample.</p>
       <div class="scroll"><table class="t"><thead><tr><th class="num">#</th><th>Team</th><th class="num">Record</th><th class="num">Points rank</th><th class="num">Schedule luck</th><th class="num">Schedule</th><th class="num">Pickups</th><th class="num">Trades</th><th class="num">Lineup</th><th class="num">Last season</th><th class="num">Top half after that</th></tr></thead><tbody>${leagueRows}</tbody></table></div>
     </div>`;
@@ -4267,7 +4420,8 @@ function seasonPoster() {
   // Same order as the table on screen when it's sorted by finish; otherwise standings.
   const key = ['playoffOdds', 'projW'].includes(S.ui.season.key) && S.ui.season.dir < 0 ? S.ui.season.key : 'standing';
   const projWOf = (t) => (t.expWins != null ? t.expWins : t.w);
-  const sorted = [...m.teams].sort((a, b) => key === 'playoffOdds' ? (b.playoffOdds ?? -1) - (a.playoffOdds ?? -1) || standing[a.rid] - standing[b.rid] : key === 'projW' ? projWOf(b) - projWOf(a) : standing[a.rid] - standing[b.rid]);
+  const seedOf = (t) => (t.seedOdds ? t.seedOdds.reduce((s2, p, i) => s2 + p * (i + 1), 0) : 99);
+  const sorted = [...m.teams].sort((a, b) => key === 'playoffOdds' ? (b.playoffOdds ?? -1) - (a.playoffOdds ?? -1) || seedOf(a) - seedOf(b) || standing[a.rid] - standing[b.rid] : key === 'projW' ? projWOf(b) - projWOf(a) || seedOf(a) - seedOf(b) : standing[a.rid] - standing[b.rid]);
   const streak = (t) => { const r = t.results || []; if (!r.length) return ''; const last = r[r.length - 1].res; let c = 0; for (let i = r.length - 1; i >= 0 && r[i].res === last; i--) c++; return `${last}${c}`; };
   const oddsC = (v, hero) => (v == null || v < 0 ? { text: '—', color: POSTER.muted } : { text: pct(v), bar: v, color: v >= 0.75 ? '#2fc66b' : v <= 0.25 ? '#f05a5a' : hero ? '#f2b632' : '#f2a541' });
   const weekCell = (t, w) => {
@@ -4858,7 +5012,23 @@ async function pickLeague(leagueId, preferUser = null) {
   P2.teamUserId = want || ids[0] || '';
 }
 
+// "Export PNG" for one card: the button names the card by id and the image's title.
+const pngBtn = (target, title, file) => `<button class="btn sm png-btn" data-action="pngCard" data-target="${esc(target)}" data-title="${esc(title)}" data-file="${esc(file)}" title="Download this card as a PNG">${icon('download')}PNG</button>`;
+const fileSlug = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
 const actions = {
+  async pngCard(el) {
+    const card = document.getElementById(el.dataset.target);
+    if (!card) return;
+    const label = el.innerHTML;
+    el.disabled = true; el.textContent = 'Drawing…';
+    try {
+      const shot = await import('../lib/pageshot.js');
+      const L = (S.raw && S.raw.league) || {};
+      await shot.downloadElementPng(card, `${fileSlug(L.name) || 'league'}-${el.dataset.file}-${new Date().toISOString().slice(0, 10)}`, { title: el.dataset.title, sub: `${L.name || ''} · ${dateStr(Date.now())}` });
+    } catch (e) { console.error(e); S.error = `Couldn't make the image: ${e.message}`; render(); }
+    finally { el.disabled = false; el.innerHTML = label; }
+  },
   gdWeek(el) {
     const g = S.gd;
     g.week = Math.max(1, Math.min(18, g.week + Number(el.dataset.d)));
