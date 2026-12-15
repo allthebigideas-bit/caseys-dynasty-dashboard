@@ -1,5 +1,6 @@
 import { gate, lock } from '../splash/gate.js';
 import { projectBracket, playoffRound } from '../lib/bracket.js';
+import { draftLabHtml } from './draftlab-view.js';
 import { downloadPoster, drawMockDraft, downloadCanvas, drawLedger, drawCardPoster, CARD_BODY_W } from './poster.js';
 import { createSync, NEED_TEAM } from '../lib/sync.js';
 import { networkSleeper } from '../lib/sleeper-port.js';
@@ -37,6 +38,7 @@ const S = {
   trending: null,
   movers: { last: null, hist: [], alerts: null, busy: false, err: null },
   wide: { data: null, at: 0, prev: null, prevFor: null, busy: false, err: null, failAt: 0 },
+  lab: { data: null, at: 0, busy: false, err: null, failAt: 0, cls: null },
   gd: { week: null, rid: null, forMe: null, data: {}, busy: false, err: null, failAt: 0, timer: null, sort: 'proj', dir: -1, season: null },
   pick: { q: '', leagues: null, leagueId: '', teams: null, teamUserId: '', busy: false, error: '', auto: false },
 };
@@ -329,7 +331,7 @@ function route() {
   const h = (location.hash || '#overview').slice(1).split('/');
   return { page: h[0] || 'overview', id: h[1] || null };
 }
-const PAGE_NAMES = { gameday: 'Game day', valuetime: 'Value over time', ledger: 'Team ledger', season: 'Season table', form: 'Roster form', block: 'My trade block', draft: 'Rookie draft', overview: 'Overview', summary: 'Trade summary', managers: 'Managers', manager: 'Managers', trades: 'Trades', demand: 'Demand', rising: 'Rising players', movers: 'Pickup movers', positions: 'Positional ranks', startsit: 'Start/Sit', waivers: 'Waivers', picks: 'Picks', compare: 'League compare', tree: 'Trade trees', lopsided: 'Most lopsided trades', branches: 'Most branching trades', market: 'Market', wide: 'Sleeper-wide', settings: 'Settings' };
+const PAGE_NAMES = { draftlab: 'Draft lab', gameday: 'Game day', valuetime: 'Value over time', ledger: 'Team ledger', season: 'Season table', form: 'Roster form', block: 'My trade block', draft: 'Rookie draft', overview: 'Overview', summary: 'Trade summary', managers: 'Managers', manager: 'Managers', trades: 'Trades', demand: 'Demand', rising: 'Rising players', movers: 'Pickup movers', positions: 'Positional ranks', startsit: 'Start/Sit', waivers: 'Waivers', picks: 'Picks', compare: 'League compare', tree: 'Trade trees', lopsided: 'Most lopsided trades', branches: 'Most branching trades', market: 'Market', wide: 'Sleeper-wide', settings: 'Settings' };
 
 
 // Sidebar league switcher: every league the login is in this season. Picking one
@@ -392,6 +394,7 @@ function renderSide() {
       ${item('#positions', 'chart', 'Positional ranks', r.page === 'positions')}
       ${item('#rising', 'trend', 'Rising players', r.page === 'rising')}
       ${item('#draft', 'ticket', 'Rookie draft', r.page === 'draft')}
+      ${item('#draftlab', 'chart', 'Draft lab', r.page === 'draftlab')}
       ${item('#startsit', 'clip', 'Start/Sit', r.page === 'startsit')}
       ${item('#waivers', 'moon', 'Waivers', r.page === 'waivers', armed ? '<span class="badge" style="background:var(--violet)">on</span>' : '')}
       ${item('#movers', 'trend', 'Pickup movers', r.page === 'movers')}
@@ -490,6 +493,7 @@ function render() {
       case 'lopsided': html = viewLopsided(); break;
       case 'branches': html = viewBranches(); break;
       case 'draft': html = viewDraft(); break;
+      case 'draftlab': html = viewDraftLab(r.id || 'average'); break;
       case 'market': html = viewMarket(); break;
       case 'settings': html = viewSettings(); break;
       default: html = viewOverview();
@@ -2989,6 +2993,40 @@ function viewMovers() {
 
 // ---- Sleeper-wide (what a sample of finished league seasons says) ----------------------------
 
+// ---- Draft lab ------------------------------------------------------------------------------------
+// The rookie-draft study the rookie-drafts job publishes (scripts/draft-lab/build.py).
+const LAB_URL = 'https://raw.githubusercontent.com/allthebigideas-bit/caseys-dynasty-dashboard/rookie-drafts-data/draft-lab.json';
+
+// Load the study, kept for a day.
+async function labLoad() {
+  const w = S.lab;
+  if (w.busy) return;
+  w.busy = true;
+  try {
+    const kept = await chromeStore.get('lab:data', null);
+    if (kept && Date.now() - kept.at < 24 * 3600e3) { w.data = kept.data; w.at = kept.at; } else {
+      try { w.data = await fetchJSON(LAB_URL); } catch (e) { throw e.status === 404 ? new Error('not published yet') : e; }
+      w.at = Date.now();
+      await chromeStore.set('lab:data', { at: w.at, data: w.data });
+    }
+    w.err = null;
+  } catch (e) {
+    w.err = e.message; w.failAt = Date.now();
+    const kept = await chromeStore.get('lab:data', null).catch(() => null);
+    if (kept) { w.data = kept.data; w.at = kept.at; }
+  }
+  w.busy = false;
+  if (route().page === 'draftlab') render();
+}
+
+function viewDraftLab(tab) {
+  const w = S.lab, d = w.data;
+  const due = (!d && !w.err) || (d && Date.now() - w.at > 24 * 3600e3);
+  if (due && !w.busy && Date.now() - w.failAt > 60e3) labLoad();
+  if (!d) return `<div class="sec-h"><h2>Draft lab</h2></div><div class="card"><p class="muted">${w.err ? `The rookie-draft study isn't available (${esc(w.err)}). It is rebuilt every Tuesday.` : 'Loading ten years of rookie drafts…'}</p></div>`;
+  return draftLabHtml(d, { tab, cls: w.cls }, { esc, posTag, pngBtn });
+}
+
 // The summary the nightly job publishes (scripts/sleeper-wide, lib/wide.js).
 const WIDE_URL = 'https://raw.githubusercontent.com/allthebigideas-bit/caseys-dynasty-dashboard/sleeper-wide-data/sleeper-wide.json';
 const WIDE_MIN = 30; // teams a group needs before its numbers are shown
@@ -5347,6 +5385,7 @@ const actions = {
   votPos(el) { const p = el.dataset.pos; S.ui.vot.pos[p] = !S.ui.vot.pos[p]; if (!Object.values(S.ui.vot.pos).some(Boolean)) S.ui.vot.pos[p] = true; render(); },
   worstMode(el) { S.ui.worstMode = el.dataset.mode; render(); },
   worstBasis(el) { S.ui.worstBasis = el.dataset.basis; render(); },
+  labClass(el) { S.lab.cls = el.dataset.cls === 'all' ? 'all' : Number(el.dataset.cls); render(); },
   votWhen(el) { S.ui.vot.when = el.dataset.when; render(); },
   votFrom(el) { S.ui.vot.from = el.dataset.from; render(); },
   votTrades(el) { S.ui.sumHi = Number(el.dataset.rid); location.hash = '#summary'; setTimeout(() => { const r = document.getElementById('sum-hl'); if (r) r.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 120); },
