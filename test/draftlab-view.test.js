@@ -1,0 +1,33 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { draftLabHtml } from '../dossier/draftlab-view.js';
+
+const player = (c, rk, p, extra = {}) => ({ c, n: `P${c}-${rk}`, p, id: null, nfl: rk, tm: 'AAA', adp: rk, rk, lo: rk, hi: rk + 2, pct: 1, src: c >= 2024 ? 'sleeper' : 'est', v: 0, br: 40, ranks: [40], hit: 0, star: 0, seen: 3, val: 100 - rk, mkt: 90 - rk, mult: 1.1, mr: rk, age: 21, wt: 200, ht: 72, forty: 4.5, cs: 3, dom: 0.2, recg: 2, ypc: 5, qbr: 5, ...extra });
+const players = [2023, 2024].flatMap((c) => Array.from({ length: 48 }, (_, i) => player(c, i + 1, ['QB', 'RB', 'WR', 'TE'][i % 4], i === 0 ? { hit: 1, star: 1, v: 300, br: 1 } : i === 20 ? { hit: 1, v: 120, br: 9 } : {})));
+const rows = [{ label: 'A', n: 10, hit: 0.5, star: 0.2, value: 50 }];
+const study = {
+  format: '12 teams, 4 rounds, one quarterback', scoring: 'PPR', classes: [2023, 2024], realAdp: [2024], drafts: { 2024: 20 }, seasonThrough: 2026, complete: 2025, trainMax: 2023,
+  start: { QB: 12, RB: 24, WR: 36, TE: 12 }, star: { QB: 5, RB: 12, WR: 12, TE: 5 },
+  base: { QB: rows, RB: rows, WR: rows, TE: rows }, patterns: [{ pos: 'QB', title: 'Runners', note: 'Note.', scope: 'Round 1', rows }],
+  backtest: { classes: [{ cls: 2023, model: 200, adp: 180, hits: 1.5, adpHits: 1.4, src: 'est' }, { cls: 2024, model: 150, adp: 150, hits: 1.2, adpHits: 1.2, src: 'sleeper' }], edge: 0.06, lo: -0.01, hi: 0.2, won: 1, of: 2, realEdge: 0, realYears: [2024], hits: 1.35, adpHits: 1.3, bySlot: [{ slot: 1, model: 300, adp: 280 }] },
+  model: { cap: 1.2, nudges: [{ pos: 'QB', key: 'f_qb_rush_g', perSd: 1.24 }, { pos: 'WR', key: 'c_seasons', perSd: 0.76 }], tilt: { RB: 1.1, WR: 1.2, TE: 0.8 } },
+  players,
+};
+const h = { esc: (s) => String(s), posTag: (p) => `<i>${p}</i>`, pngBtn: () => '<button>PNG</button>' };
+
+test('every Draft lab tab renders', () => {
+  for (const tab of ['average', 'rounds', 'hits', 'patterns', 'model', 'board', 'nonsense']) {
+    const html = draftLabHtml(study, { tab, cls: null }, h);
+    assert.ok(html.includes('Draft lab') && !html.includes('undefined') && !html.includes('NaN'), tab);
+  }
+});
+
+test('a class that has not played three seasons is never called a miss', () => {
+  const recent = draftLabHtml(study, { tab: 'average', cls: 2024 }, h), old = draftLabHtml(study, { tab: 'average', cls: 2023 }, h);
+  assert.ok(recent.includes('Too early') && !recent.includes('>Miss<'));
+  assert.ok(old.includes('>Miss<') && old.includes('>Star<'));
+});
+
+test('a zero edge reads as 0%, not minus zero', () => {
+  assert.ok(draftLabHtml(study, { tab: 'model', cls: null }, h).includes('<b>0%</b>'));
+});
