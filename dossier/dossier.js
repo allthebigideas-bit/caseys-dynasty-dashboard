@@ -2483,29 +2483,44 @@ function rejectedOffers(m) {
   return m.offers.filter((o) => o.fromMe && (o.rejectedBy === 'them' || o.status === 'rejected') && o.created >= from);
 }
 
-function worstOffers(m, mode = 'lucky', n = 5) {
+// Net KTC points an offer would have moved your way (what you'd get minus what you'd give),
+// when it was sent ('deal') or at today's values ('now').
+const offerNet = (o, me, when) => (o[when] && o[when][me] ? o[when][me].got - o[when][me].gave : null);
+
+// basis 'ktc' ranks by KTC points, 'pct' by the percentage edge.
+function worstOffers(m, mode = 'lucky', basis = 'ktc', n = 5) {
+  const then = (o) => (basis === 'pct' ? o.myThen : offerNet(o, m.me, 'deal'));
+  const now = (o) => (basis === 'pct' ? o.myNow : offerNet(o, m.me, 'now'));
   const all = rejectedOffers(m);
-  if (mode === 'cadet') return all.filter((o) => o.myThen != null).sort((a, b) => b.myThen - a.myThen).slice(0, n);
-  return all.filter((o) => o.myNow != null && o.myNow < 0).sort((a, b) => a.myNow - b.myNow).slice(0, n);
+  if (mode === 'cadet') return all.filter((o) => then(o) != null).sort((a, b) => then(b) - then(a)).slice(0, n);
+  return all.filter((o) => now(o) != null && now(o) < 0).sort((a, b) => now(a) - now(b)).slice(0, n);
 }
 
 function viewWorstOffers() {
   const m = S.model;
   const mode = S.ui.worstMode === 'cadet' ? 'cadet' : 'lucky';
-  const list = worstOffers(m, mode);
+  const basis = S.ui.worstBasis === 'pct' ? 'pct' : 'ktc';
+  const list = worstOffers(m, mode, basis);
   const total = rejectedOffers(m).length;
+  const netThen = (o) => offerNet(o, m.me, 'deal'), netNow = (o) => offerNet(o, m.me, 'now');
+  const signK = (v) => (v == null ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${k(Math.abs(v))}`);
   const yr = new Date().getFullYear();
-  const tier = mode === 'cadet'
-    ? (o) => (o.myThen >= 0.6 ? ['Highway robbery', 'sell'] : o.myThen >= 0.3 ? ['Lowball', 'warn'] : o.myThen >= 0.15 ? ['Big ask', 'mid'] : ['Fair-ish, still a no', 'good'])
-    : (o) => (o.myNow <= -0.4 ? ['Bullet dodged', 'sell'] : o.myNow <= -0.2 ? ['Close call', 'warn'] : ['Small mercy', 'mid']);
+  const tier = basis === 'ktc'
+    ? (mode === 'cadet'
+      ? (o) => (netThen(o) >= 4000 ? ['Highway robbery', 'sell'] : netThen(o) >= 2000 ? ['Lowball', 'warn'] : netThen(o) >= 1000 ? ['Big ask', 'mid'] : ['Fair-ish, still a no', 'good'])
+      : (o) => (netNow(o) <= -3000 ? ['Bullet dodged', 'sell'] : netNow(o) <= -1500 ? ['Close call', 'warn'] : ['Small mercy', 'mid']))
+    : (mode === 'cadet'
+      ? (o) => (o.myThen >= 0.6 ? ['Highway robbery', 'sell'] : o.myThen >= 0.3 ? ['Lowball', 'warn'] : o.myThen >= 0.15 ? ['Big ask', 'mid'] : ['Fair-ish, still a no', 'good'])
+      : (o) => (o.myNow <= -0.4 ? ['Bullet dodged', 'sell'] : o.myNow <= -0.2 ? ['Close call', 'warn'] : ['Small mercy', 'mid']));
   const side = (o, r) => (o.recv[r] || []).map((a) => {
     const thenV = o.thenVals ? o.thenVals[a.key] : null;
     return `<li><span class="wo-asset">${a.kind === 'pick' ? '<span class="av head" style="color:var(--accent-t)">PK</span>' : headshot(a.id)}${esc(a.kind === 'pick' ? a.label : a.name)}${a.kind === 'pick' ? '' : ` <span class="faint">${esc(a.pos || '')}</span>`}</span><b>${thenV != null ? `<span class="faint">${k(thenV)} →</span> ` : ''}${k(a.v)}</b></li>`;
   }).join('') || '<li class="faint">nothing</li>';
-  const num = (v, label) => `<span class="wo-ask ${v != null && v < 0 ? 'down' : ''}">${signPct(v)}<small>${label}</small></span>`;
+  // Each figure leads with the basis the list is ranked on and carries the other one underneath.
+  const num = (pctV, ktcV, label) => { const lead = basis === 'ktc' ? ktcV : pctV; return `<span class="wo-ask ${lead != null && lead < 0 ? 'down' : ''}"><span>${basis === 'ktc' ? `${signK(ktcV)} <em>KTC</em>` : signPct(pctV)}</span><small>${basis === 'ktc' ? signPct(pctV) : `${signK(ktcV)} KTC`} · ${label}</small></span>`; };
   const cards = list.map((o, i) => {
     const [label, tone] = tier(o);
-    const figs = mode === 'cadet' ? num(o.myThen, 'your edge, then') + num(o.myNow, 'today') : num(o.myNow, 'your edge today') + num(o.myThen, 'when you sent it');
+    const figs = mode === 'cadet' ? num(o.myThen, netThen(o), 'your edge, then') + num(o.myNow, netNow(o), 'today') : num(o.myNow, netNow(o), 'your edge today') + num(o.myThen, netThen(o), 'when you sent it');
     return `<div class="wo-row">
       <div class="wo-rank">${i + 1}</div>
       <div class="wo-main">
@@ -2516,14 +2531,15 @@ function viewWorstOffers() {
   }).join('');
   const copy = mode === 'cadet'
     ? { h: 'Space cadet offers', title: `Space cadet offers of ${yr}`, file: 'space-cadet-offers',
-        lede: `${total} of your offers were turned down this year. These asked for the most: the percentage is how much more KTC value you'd have received than given, when you sent it and with today's values.`,
+        lede: `${total} of your offers were turned down this year. These asked for the most${basis === 'ktc' ? ' in KTC points: what you\'d have received minus what you\'d have given' : ' as a percentage: how much more KTC value you\'d have received than given'}, when you sent it and with today's values.`,
         none: 'No rejected offers this year.' }
     : { h: 'Lucky they said no', title: `Lucky they said no: ${yr}`, file: 'lucky-they-said-no',
-        lede: `${total} of your offers were turned down this year. These are the ones you'd be losing on today: the percentage is how much less KTC value you'd hold now than you gave up. Values show then → now.`,
+        lede: `${total} of your offers were turned down this year. These are the ones you'd be losing on today, ranked by ${basis === 'ktc' ? 'KTC points: what you\'d hold now minus what you gave up' : 'percentage: how much less KTC value you\'d hold now than you gave up'}. Values show then → now.`,
         none: `None of your ${total} rejected offers would be losing value for you today. Every no this year cost you.` };
   const seg = `<span class="tseg2"><button class="${mode === 'lucky' ? 'on' : ''}" data-action="worstMode" data-mode="lucky">Lucky they said no</button><button class="${mode === 'cadet' ? 'on' : ''}" data-action="worstMode" data-mode="cadet">Space cadet offers</button></span>`;
-  return `<div class="sec-h"><h2>Worst offers of ${yr}</h2>${seg}</div>
-    <div class="card wo" id="worst-offers"><div class="sec-h"><h3 style="margin:0">${esc(team(m.me).name)}: ${copy.h.toLowerCase()}${list.length ? `, top ${list.length}` : ''}</h3>${list.length ? pngBtn('worst-offers', copy.title, copy.file) : ''}</div>
+  const basisSeg = `<span class="tseg2"><button class="${basis === 'ktc' ? 'on' : ''}" data-action="worstBasis" data-basis="ktc">KTC points</button><button class="${basis === 'pct' ? 'on' : ''}" data-action="worstBasis" data-basis="pct">Percent</button></span>`;
+  return `<div class="sec-h"><h2>Worst offers of ${yr}</h2><span class="row" style="gap:10px">${seg}${basisSeg}</span></div>
+    <div class="card wo" id="worst-offers"><div class="sec-h"><h3 style="margin:0">${esc(team(m.me).name)}: ${copy.h.toLowerCase()}${list.length ? `, top ${list.length}` : ''}</h3>${list.length ? pngBtn('worst-offers', copy.title, `${copy.file}-${basis}`, '', { sub: `${team(m.me).name} · ranked by ${basis === 'ktc' ? 'KTC points' : 'percent'}` }) : ''}</div>
       ${list.length ? `<p class="lede">${copy.lede}</p>${cards}` : `<p class="muted">${total ? copy.none : 'No rejected offers this year.'}</p>`}
     </div>`;
 }
@@ -5328,6 +5344,7 @@ const actions = {
   votSort(el) { S.ui.vot.sort = el.dataset.key; render(); },
   votPos(el) { const p = el.dataset.pos; S.ui.vot.pos[p] = !S.ui.vot.pos[p]; if (!Object.values(S.ui.vot.pos).some(Boolean)) S.ui.vot.pos[p] = true; render(); },
   worstMode(el) { S.ui.worstMode = el.dataset.mode; render(); },
+  worstBasis(el) { S.ui.worstBasis = el.dataset.basis; render(); },
   votWhen(el) { S.ui.vot.when = el.dataset.when; render(); },
   votFrom(el) { S.ui.vot.from = el.dataset.from; render(); },
   votTrades(el) { S.ui.sumHi = Number(el.dataset.rid); location.hash = '#summary'; setTimeout(() => { const r = document.getElementById('sum-hl'); if (r) r.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 120); },

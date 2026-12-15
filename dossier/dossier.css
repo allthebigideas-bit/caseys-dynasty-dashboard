@@ -1498,3 +1498,4 @@ table.t tr.hl td { background: rgb(var(--gold-rgb) / .12); }
 .wfit-chip .av, .wfit-chip img { width: 20px; height: 20px; font-size: 9px; flex: none; }
 .wfit-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wfit-chip i { font-style: normal; color: var(--faint); white-space: nowrap; }
+.wo-ask em { font-style: normal; font-size: 11px; font-weight: 600; color: var(--faint); }
