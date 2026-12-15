@@ -1,0 +1,37 @@
+name: rookie-drafts
+# Rookie drafts across Sleeper, for the Draft lab. Each run carries on where the last stopped.
+on:
+  schedule:
+    - cron: '47 11 * * 2' # Tuesdays, 5:47 a.m. in Edmonton
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'scripts/sleeper-wide/rookie-drafts.js'
+      - '.github/workflows/rookie-drafts.yml'
+permissions:
+  contents: write
+concurrency:
+  group: rookie-drafts
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Bring back the league sample and the drafts so far
+        run: |
+          mkdir -p out drafts
+          git fetch --depth=1 origin sleeper-wide-data && git archive FETCH_HEAD records.jsonl | tar -x -C out
+          if git fetch --depth=1 origin rookie-drafts-data 2>/dev/null; then git archive FETCH_HEAD | tar -x -C drafts; wc -l drafts/drafts.jsonl; fi
+      - name: Collect rookie drafts
+        run: node scripts/sleeper-wide/rookie-drafts.js --seeds out/records.jsonl --out drafts --minutes 30
+      - name: Publish
+        run: |
+          cd drafts
+          git init -q -b rookie-drafts-data
+          git add -A
+          git -c user.name="rookie-drafts" -c user.email="actions@users.noreply.github.com" commit -q -m "Rookie drafts, $(date -u +%F)"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" rookie-drafts-data
