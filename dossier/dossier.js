@@ -1,5 +1,5 @@
 import { gate, lock } from '../splash/gate.js';
-import { projectBracket } from '../lib/bracket.js';
+import { projectBracket, playoffRound } from '../lib/bracket.js';
 import { downloadPoster, drawMockDraft, downloadCanvas, drawLedger, drawCardPoster, CARD_BODY_W } from './poster.js';
 import { createSync, NEED_TEAM } from '../lib/sync.js';
 import { networkSleeper } from '../lib/sleeper-port.js';
@@ -2891,7 +2891,9 @@ async function gdLoad() {
   const prev = g.data[week];
   g.busy = true;
   try {
-    const d = await loadGameDay({ sl: networkSleeper, leagueId: S.raw.league.league_id, season: S.raw.nfl.season, week, needProj: !(prev && prev.proj) });
+    const round = playoffRound(S.raw.league.settings, week);
+    const seeds = round ? [...S.model.teams].sort((a, b) => b.w - a.w || b.pf - a.pf).slice(0, S.model.league.playoffTeams || 6).map((t) => t.rid) : null;
+    const d = await loadGameDay({ sl: networkSleeper, leagueId: S.raw.league.league_id, season: S.raw.nfl.season, week, needProj: !(prev && prev.proj), playoff: round ? { round, seeds } : null });
     if (!d.proj && prev) d.proj = prev.proj;
     if (!d.matchups.length && prev) d.matchups = prev.matchups;
     g.data[week] = d;
