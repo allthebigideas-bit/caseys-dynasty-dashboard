@@ -33,12 +33,31 @@ export function draftRecord(lg, dr, picks) {
   };
 }
 
-// Walk every seed league back through its seasons. state: { drafts: Map(draft id → record), seen: Set(league ids) }.
-export async function collect(state, seeds, { get, deadline = Infinity, log = () => {} }) {
+// The league a seed became the next season, found through one of its managers' leagues
+// (Sleeper only points backwards). Null when it wasn't renewed.
+async function successor(get, id, season) {
+  const users = (await get(`/league/${id}/users`)) || [];
+  for (const u of users.slice(0, 2)) {
+    const next = ((await get(`/user/${u.user_id}/leagues/nfl/${season + 1}`)) || []).find((l) => l.previous_league_id === id);
+    if (next) return next.league_id;
+  }
+  return null;
+}
+
+// Walk every seed league back through its seasons, and forward to this season's league when the
+// seed is last season's. state: { drafts: Map(draft id → record), seen: Set(league ids), ahead: Set(seed ids looked ahead from) }.
+// seeds: [{ id, s }] or plain ids.
+export async function collect(state, seeds, { get, season = 0, deadline = Infinity, log = () => {} }) {
   const stats = { leagues: 0, drafts: 0, seeds: 0 };
-  for (const seed of seeds) {
+  state.ahead ||= new Set();
+  for (const sd of seeds) {
     if (Date.now() >= deadline) break;
+    const seed = typeof sd === 'string' ? sd : sd.id;
     let id = seed;
+    if (typeof sd !== 'string' && sd.s < season && !state.ahead.has(seed)) {
+      try { id = (await successor(get, seed, sd.s)) || seed; } catch (e) { log(`league ${seed}: ${e.message}`); }
+      state.ahead.add(seed);
+    }
     for (let back = 0; id && id !== '0' && back < MAX_BACK; back++) {
       if (state.seen.has(id)) break; // this league and everything before it has been walked
       let lg;
@@ -85,26 +104,29 @@ function args(argv) {
 async function main() {
   const a = args(process.argv.slice(2));
   const dir = a.out || 'drafts';
-  const state = { drafts: new Map(), seen: new Set() };
+  const state = { drafts: new Map(), seen: new Set(), ahead: new Set() };
   try { for (const line of (await readFile(`${dir}/drafts.jsonl`, 'utf8')).split('\n')) if (line.trim()) { const r = JSON.parse(line); state.drafts.set(r.d, r); } } catch { /* first run */ }
-  try { state.seen = new Set(JSON.parse(await readFile(`${dir}/state.json`, 'utf8')).seen || []); } catch { /* first run */ }
+  try { const st = JSON.parse(await readFile(`${dir}/state.json`, 'utf8')); state.seen = new Set(st.seen || []); state.ahead = new Set(st.ahead || []); } catch { /* first run */ }
   // Seeds: dynasty leagues of twelve from the Sleeper-wide sample, newest season first.
   const seeds = (await readFile(a.seeds || 'out/records.jsonl', 'utf8')).split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l))
-    .filter((r) => r.ty === 2 && r.n === 12).sort((x, y) => y.s - x.s).map((r) => r.id).filter((id) => !state.seen.has(id));
+    .filter((r) => r.ty === 2 && r.n === 12).sort((x, y) => y.s - x.s).map((r) => ({ id: r.id, s: r.s }));
   const client = sleeperClient();
+  const nfl = await client.get('/state/nfl');
+  const season = Number(nfl.league_season || nfl.season);
+  // Still to do: seeds never walked, and last season's seeds not yet looked ahead from.
+  const todo = seeds.filter((r) => !state.seen.has(r.id) || (r.s < season && !state.ahead.has(r.id)));
   const started = Date.now();
   const before = state.drafts.size;
-  const run = await collect(state, seeds, { get: client.get, deadline: started + Number(a.minutes || 20) * 60e3, log: (m) => console.log(m) });
-  const nfl = await client.get('/state/nfl');
+  const run = await collect(state, todo, { get: client.get, season, deadline: started + Number(a.minutes || 20) * 60e3, log: (m) => console.log(m) });
   const all = (await client.get('/players/nfl')) || {};
   const drafts = [...state.drafts.values()];
   await mkdir(dir, { recursive: true });
   await writeFile(`${dir}/drafts.jsonl`, drafts.map((r) => JSON.stringify(r)).join('\n') + '\n');
-  await writeFile(`${dir}/players.json`, JSON.stringify(playerTable(all, drafts, Number(nfl.league_season || nfl.season))));
-  await writeFile(`${dir}/state.json`, JSON.stringify({ at: new Date().toISOString(), seen: [...state.seen], left: seeds.length - run.seeds }));
+  await writeFile(`${dir}/players.json`, JSON.stringify(playerTable(all, drafts, season)));
+  await writeFile(`${dir}/state.json`, JSON.stringify({ at: new Date().toISOString(), seen: [...state.seen], ahead: [...state.ahead], left: todo.length - run.seeds }));
   const bySeason = {};
   for (const d of drafts) bySeason[d.s] = (bySeason[d.s] || 0) + 1;
-  console.log(`\n${before} → ${drafts.length} drafts (${run.drafts} added) from ${run.leagues} league seasons, ${seeds.length - run.seeds} seed leagues left, ${client.calls()} Sleeper calls in ${Math.round((Date.now() - started) / 1000)}s`);
+  console.log(`\n${before} → ${drafts.length} drafts (${run.drafts} added) from ${run.leagues} league seasons, ${todo.length - run.seeds} seed leagues left, ${client.calls()} Sleeper calls in ${Math.round((Date.now() - started) / 1000)}s`);
   console.log('Drafts by season:', JSON.stringify(bySeason));
 }
 

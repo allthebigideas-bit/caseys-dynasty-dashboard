@@ -1,5 +1,6 @@
 name: rookie-drafts
-# Rookie drafts across Sleeper, for the Draft lab. Each run carries on where the last stopped.
+# Rookie drafts across Sleeper, then the Draft lab study built from them (scripts/draft-lab/build.py).
+# Each run carries on where the last stopped.
 on:
   schedule:
     - cron: '47 11 * * 2' # Tuesdays, 5:47 a.m. in Edmonton
@@ -7,6 +8,7 @@ on:
   pull_request:
     paths:
       - 'scripts/sleeper-wide/rookie-drafts.js'
+      - 'scripts/draft-lab/**'
       - '.github/workflows/rookie-drafts.yml'
 permissions:
   contents: write
@@ -28,6 +30,10 @@ jobs:
           if git fetch --depth=1 origin rookie-drafts-data 2>/dev/null; then git archive FETCH_HEAD | tar -x -C drafts; wc -l drafts/drafts.jsonl; fi
       - name: Collect rookie drafts
         run: node scripts/sleeper-wide/rookie-drafts.js --seeds out/records.jsonl --out drafts --minutes 30
+      - name: Study them (Draft lab)
+        run: |
+          pip install --quiet pandas pyarrow scikit-learn
+          python scripts/draft-lab/build.py --drafts drafts --out drafts --cache .cache
       - name: Publish
         run: |
           cd drafts

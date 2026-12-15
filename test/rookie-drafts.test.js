@@ -39,3 +39,17 @@ test('player table keeps only drafted players, with their rookie season', () => 
   const t = playerTable({ 101: { full_name: 'A B', position: 'WR', years_exp: 1, height: '73', weight: '200', college: 'X', birth_date: '2003-01-01' }, 999: { full_name: 'Z' } }, [{ p: ['101'] }], 2026);
   assert.deepEqual(t, { 101: ['A B', 'WR', 2025, '73', '200', 'X', '2003-01-01'] });
 });
+
+test("last season's seed is followed forward to this season's league", async () => {
+  const api = {
+    '/league/L2/users': [{ user_id: 'U1' }], '/user/U1/leagues/nfl/2026': [{ league_id: 'L3', previous_league_id: 'L2' }],
+    '/league/L3': league('L3', 'L2'), '/league/L2': league('L2', '0'),
+    '/league/L3/drafts': [draft('D3', 4)], '/league/L2/drafts': [draft('D2', 4)],
+    '/draft/D3/picks': picks(48), '/draft/D2/picks': picks(48),
+  };
+  const get = async (p) => api[p] ?? null;
+  const state = { drafts: new Map(), seen: new Set() };
+  await collect(state, [{ id: 'L2', s: 2025 }], { get, season: 2026 });
+  assert.deepEqual([...state.drafts.keys()].sort(), ['D2', 'D3']);
+  assert.ok(state.ahead.has('L2'));
+});
