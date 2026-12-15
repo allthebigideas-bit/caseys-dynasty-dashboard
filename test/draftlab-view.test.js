@@ -16,7 +16,7 @@ const study = {
 const h = { esc: (s) => String(s), posTag: (p) => `<i>${p}</i>`, pngBtn: () => '<button>PNG</button>' };
 
 test('every Draft lab tab renders', () => {
-  for (const tab of ['average', 'rounds', 'hits', 'patterns', 'model', 'board', 'nonsense']) {
+  for (const tab of ['average', 'totals', 'rounds', 'hits', 'patterns', 'model', 'board', 'nonsense']) {
     const html = draftLabHtml(study, { tab, cls: null }, h);
     assert.ok(html.includes('Draft lab') && !html.includes('undefined') && !html.includes('NaN'), tab);
   }
@@ -30,4 +30,13 @@ test('a class that has not played three seasons is never called a miss', () => {
 
 test('a zero edge reads as 0%, not minus zero', () => {
   assert.ok(draftLabHtml(study, { tab: 'model', cls: null }, h).includes('<b>0%</b>'));
+});
+
+test('ten-year totals count every pick once across star, hit, miss and too early', () => {
+  const html = draftLabHtml(study, { tab: 'totals', cls: null }, h);
+  assert.ok(html.includes('<b>96</b>'), '96 picks studied');
+  // 2023 is settled: 1 star, 1 hit, 46 misses. 2024 is not: 1 star, 1 hit, 46 too early.
+  assert.ok(html.includes('<b>2 <small>2%</small></b><span>stars'));
+  assert.ok(html.includes('<b>46 <small>48%</small></b><span>misses'));
+  assert.ok(html.includes('<b>46 <small>48%</small></b><span>too early'));
 });
