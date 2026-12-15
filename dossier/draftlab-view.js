@@ -177,6 +177,13 @@ export function draftLabHtml(d, ui, h) {
     const groups = b.classes.map((c) => ({ label: `${c.cls}${c.src === 'est' ? '*' : ''}`, vals: { Model: c.model, 'Following ADP': c.adp }, tips: { Model: `${c.hits} hits a draft`, 'Following ADP': `${c.adpHits} hits a draft` } }));
     const colors = { Model: 'var(--gold)', 'Following ADP': 'var(--violet-2)' };
     const slots = b.bySlot.map((s) => ({ label: `1.${String(s.slot).padStart(2, '0')}`, vals: { Model: s.model, 'Following ADP': s.adp } }));
+    // The verdict follows the numbers: an edge only counts when its whole plausible range is above zero
+    // and it also shows up in the years with real Sleeper drafts.
+    const verdict = b.lo > 0 && b.realEdge > 0.03
+      ? `<b>Promising, not proven.</b> The model's drafts came out ahead in ${b.won} of ${b.of} classes, including the years with real Sleeper drafts.`
+      : b.edge > 0
+        ? `<b>Plainly: not yet proven.</b> Most of the edge comes from the earlier classes, where the room is an estimate and easier to beat; against real Sleeper drafts the model has roughly kept pace.`
+        : `<b>Plainly: it has not beaten the room.</b> Following ADP did as well or better.`;
     const signed = (x) => { const r = Math.round(x * 100); return r === 0 ? '0%' : `${r > 0 ? '+' : '−'}${Math.abs(r)}%`; };
     return `${head}
       <div class="card" id="lab-verdict"><div class="sec-h"><h3 style="margin:0">Does it beat the room?</h3>${pngBtn('lab-verdict', 'Draft model: the back-test', 'model-backtest', 1, tag)}</div>
@@ -186,7 +193,7 @@ export function draftLabHtml(d, ui, h) {
           <div><b>${b.won} of ${b.of}</b><span>classes where the model's drafts did better</span></div>
           <div><b>${signed(b.realEdge)}</b><span>in ${b.realYears[0]}–${b.realYears[b.realYears.length - 1]}, the years with real Sleeper drafts</span></div>
         </div>
-        <p class="lede"><b>Plainly: not yet proven.</b> Against real Sleeper drafts the model has kept pace with the room, not beaten it. Its edge comes from the earlier classes, where the room is an estimate and easier to beat. It picks slightly more hits (${b.hits} a draft against ${b.adpHits}), and one star swings a whole class, so nine classes cannot settle it.</p>
+        <p class="lede">${verdict} It finds ${b.hits} hits a draft against ${b.adpHits} for the room. One star swings a whole class, so ${b.of} classes cannot settle it, and the numbers move as more Sleeper drafts are collected. Treat it as a second opinion on the room, not a replacement for it.</p>
         ${groupCols(groups, ['Model', 'Following ADP'], colors, { fmt: (v) => Math.round(v), aria: 'Value of four picks by class: model against following ADP' })}
         <p class="faint small" style="margin:0">Average value of a team's four picks, over all twelve draft slots. Each class is drafted by a model that never saw that class. * the room's order is estimated.</p></div>
       <div class="two" style="margin-top:14px">
@@ -230,5 +237,5 @@ export function draftLabHtml(d, ui, h) {
     <div class="card" id="lab-board"><div class="sec-h"><h3 style="margin:0">${latest} draft board</h3>${pngBtn('lab-board', `${latest} rookie draft board`, `draft-board-${latest}`, 5, tag)}</div>
       <p class="lede"><b>Model likes more than the room:</b> ${names(values)}.<br><b>Model likes less:</b> ${names(fades)}.</p>
       <div class="scroll"><table class="t"><thead><tr><th class="num">Model</th><th>Player</th><th class="num">NFL pick</th><th class="num">Room</th><th class="num" title="Places the model has him ahead of (+) or behind (−) the room">Gap</th><th class="num" title="Expected value over his first three seasons">Value</th><th class="num" title="How far the traits moved his value">Nudge</th><th>Why</th></tr></thead><tbody>${rows}</tbody></table></div>
-      <p class="faint small" style="margin:10px 0 0">Room: the average Sleeper draft slot across ${d.drafts[latest] || 0} one-quarterback drafts. The model has matched the room in recent classes, not beaten it; use the gaps as a second opinion.</p></div>`;
+      <p class="faint small" style="margin:10px 0 0">Room: the average Sleeper draft slot across ${d.drafts[latest] || 0} one-quarterback drafts. Use the gaps as a second opinion on the room; the back-test is on The model tab.</p></div>`;
 }
