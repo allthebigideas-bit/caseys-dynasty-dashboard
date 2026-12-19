@@ -1,0 +1,427 @@
+{
+ "at": "2026-12-19T10:43:49.920Z",
+ "seed": "1313340828264960001",
+ "counts": {
+  "leagues": 8400,
+  "teams": 94882,
+  "bySeason": {
+   "2025": 6527,
+   "2026": 1873
+  },
+  "byType": {
+   "dynasty": 7429,
+   "keeper": 158,
+   "redraft": 813
+  }
+ },
+ "commish": [
+  {
+   "label": "Commissioners",
+   "n": 11748,
+   "winPct": 0.542,
+   "topHalf": 0.591,
+   "playoff": 0.629,
+   "pickups": 14.9,
+   "trades": 2.6,
+   "eff": 0.842
+  },
+  {
+   "label": "Everyone else",
+   "n": 83134,
+   "winPct": 0.494,
+   "topHalf": 0.487,
+   "playoff": 0.523,
+   "pickups": 11.4,
+   "trades": 2.1,
+   "eff": 0.839
+  }
+ ],
+ "activity": [
+  {
+   "label": "Most active quarter",
+   "n": 22261,
+   "winPct": 0.529,
+   "topHalf": 0.563,
+   "playoff": 0.595,
+   "pickups": 25.8
+  },
+  {
+   "label": "Second quarter",
+   "n": 25115,
+   "winPct": 0.517,
+   "topHalf": 0.535,
+   "playoff": 0.576,
+   "pickups": 13
+  },
+  {
+   "label": "Third quarter",
+   "n": 22261,
+   "winPct": 0.498,
+   "topHalf": 0.494,
+   "playoff": 0.526,
+   "pickups": 7
+  },
+  {
+   "label": "Least active quarter",
+   "n": 25115,
+   "winPct": 0.459,
+   "topHalf": 0.414,
+   "playoff": 0.452,
+   "pickups": 2.7
+  }
+ ],
+ "lineups": [
+  {
+   "label": "Best lineup setters",
+   "n": 22255,
+   "winPct": 0.588,
+   "topHalf": 0.681,
+   "playoff": 0.708,
+   "eff": 0.887
+  },
+  {
+   "label": "Second quarter",
+   "n": 25111,
+   "winPct": 0.551,
+   "topHalf": 0.609,
+   "playoff": 0.649,
+   "eff": 0.857
+  },
+  {
+   "label": "Third quarter",
+   "n": 22255,
+   "winPct": 0.496,
+   "topHalf": 0.48,
+   "playoff": 0.518,
+   "eff": 0.833
+  },
+  {
+   "label": "Worst lineup setters",
+   "n": 25111,
+   "winPct": 0.375,
+   "topHalf": 0.248,
+   "playoff": 0.287,
+   "eff": 0.785
+  }
+ ],
+ "schedule": {
+  "byPf": [
+   {
+    "rank": 1,
+    "n": 5190,
+    "winPct": 0.781,
+    "topHalf": 0.991
+   },
+   {
+    "rank": 2,
+    "n": 5190,
+    "winPct": 0.715,
+    "topHalf": 0.978
+   },
+   {
+    "rank": 3,
+    "n": 5190,
+    "winPct": 0.667,
+    "topHalf": 0.943
+   },
+   {
+    "rank": 4,
+    "n": 5190,
+    "winPct": 0.622,
+    "topHalf": 0.894
+   },
+   {
+    "rank": 5,
+    "n": 5190,
+    "winPct": 0.578,
+    "topHalf": 0.787
+   },
+   {
+    "rank": 6,
+    "n": 5190,
+    "winPct": 0.538,
+    "topHalf": 0.636
+   },
+   {
+    "rank": 7,
+    "n": 5190,
+    "winPct": 0.496,
+    "topHalf": 0.388
+   },
+   {
+    "rank": 8,
+    "n": 5190,
+    "winPct": 0.449,
+    "topHalf": 0.222
+   },
+   {
+    "rank": 9,
+    "n": 5190,
+    "winPct": 0.391,
+    "topHalf": 0.092
+   },
+   {
+    "rank": 10,
+    "n": 5190,
+    "winPct": 0.332,
+    "topHalf": 0.046
+   },
+   {
+    "rank": 11,
+    "n": 5190,
+    "winPct": 0.262,
+    "topHalf": 0.019
+   },
+   {
+    "rank": 12,
+    "n": 5190,
+    "winPct": 0.167,
+    "topHalf": 0.004
+   }
+  ],
+  "bySchedule": [
+   {
+    "label": "Easiest third of schedules",
+    "n": 20760,
+    "wins": 0.85
+   },
+   {
+    "label": "Middle third",
+    "n": 20760,
+    "wins": -0.02
+   },
+   {
+    "label": "Hardest third",
+    "n": 20760,
+    "wins": -0.82
+   }
+  ],
+  "games": 14,
+  "topScorersOut": 0.128,
+  "lowScorersIn": 0.128
+ },
+ "nextYear": {
+  "dynasty": [
+   {
+    "rank": 1,
+    "n": 3106,
+    "winPct": 0.639,
+    "topHalf": 0.769
+   },
+   {
+    "rank": 2,
+    "n": 3052,
+    "winPct": 0.609,
+    "topHalf": 0.717
+   },
+   {
+    "rank": 3,
+    "n": 3011,
+    "winPct": 0.586,
+    "topHalf": 0.686
+   },
+   {
+    "rank": 4,
+    "n": 2952,
+    "winPct": 0.566,
+    "topHalf": 0.637
+   },
+   {
+    "rank": 5,
+    "n": 2895,
+    "winPct": 0.541,
+    "topHalf": 0.579
+   },
+   {
+    "rank": 6,
+    "n": 2850,
+    "winPct": 0.523,
+    "topHalf": 0.545
+   },
+   {
+    "rank": 7,
+    "n": 2779,
+    "winPct": 0.504,
+    "topHalf": 0.511
+   },
+   {
+    "rank": 8,
+    "n": 2782,
+    "winPct": 0.477,
+    "topHalf": 0.441
+   },
+   {
+    "rank": 9,
+    "n": 2743,
+    "winPct": 0.452,
+    "topHalf": 0.388
+   },
+   {
+    "rank": 10,
+    "n": 2706,
+    "winPct": 0.415,
+    "topHalf": 0.327
+   },
+   {
+    "rank": 11,
+    "n": 2708,
+    "winPct": 0.399,
+    "topHalf": 0.28
+   },
+   {
+    "rank": 12,
+    "n": 2716,
+    "winPct": 0.36,
+    "topHalf": 0.249
+   }
+  ],
+  "redraft": [
+   {
+    "rank": 1,
+    "n": 104,
+    "winPct": 0.526,
+    "topHalf": 0.529
+   },
+   {
+    "rank": 2,
+    "n": 97,
+    "winPct": 0.502,
+    "topHalf": 0.515
+   },
+   {
+    "rank": 3,
+    "n": 90,
+    "winPct": 0.525,
+    "topHalf": 0.544
+   },
+   {
+    "rank": 4,
+    "n": 98,
+    "winPct": 0.477,
+    "topHalf": 0.469
+   },
+   {
+    "rank": 5,
+    "n": 91,
+    "winPct": 0.507,
+    "topHalf": 0.462
+   },
+   {
+    "rank": 6,
+    "n": 100,
+    "winPct": 0.496,
+    "topHalf": 0.53
+   },
+   {
+    "rank": 7,
+    "n": 86,
+    "winPct": 0.51,
+    "topHalf": 0.488
+   },
+   {
+    "rank": 8,
+    "n": 85,
+    "winPct": 0.549,
+    "topHalf": 0.612
+   },
+   {
+    "rank": 9,
+    "n": 77,
+    "winPct": 0.529,
+    "topHalf": 0.571
+   },
+   {
+    "rank": 10,
+    "n": 74,
+    "winPct": 0.481,
+    "topHalf": 0.5
+   },
+   {
+    "rank": 11,
+    "n": 86,
+    "winPct": 0.495,
+    "topHalf": 0.581
+   },
+   {
+    "rank": 12,
+    "n": 80,
+    "winPct": 0.461,
+    "topHalf": 0.375
+   }
+  ]
+ },
+ "draftSlot": [
+  {
+   "slot": 1,
+   "n": 360,
+   "winPct": 0.537,
+   "topHalf": 0.578
+  },
+  {
+   "slot": 2,
+   "n": 361,
+   "winPct": 0.514,
+   "topHalf": 0.543
+  },
+  {
+   "slot": 3,
+   "n": 357,
+   "winPct": 0.504,
+   "topHalf": 0.487
+  },
+  {
+   "slot": 4,
+   "n": 353,
+   "winPct": 0.508,
+   "topHalf": 0.552
+  },
+  {
+   "slot": 5,
+   "n": 360,
+   "winPct": 0.505,
+   "topHalf": 0.506
+  },
+  {
+   "slot": 6,
+   "n": 358,
+   "winPct": 0.495,
+   "topHalf": 0.475
+  },
+  {
+   "slot": 7,
+   "n": 361,
+   "winPct": 0.524,
+   "topHalf": 0.565
+  },
+  {
+   "slot": 8,
+   "n": 360,
+   "winPct": 0.498,
+   "topHalf": 0.475
+  },
+  {
+   "slot": 9,
+   "n": 360,
+   "winPct": 0.478,
+   "topHalf": 0.45
+  },
+  {
+   "slot": 10,
+   "n": 362,
+   "winPct": 0.495,
+   "topHalf": 0.506
+  },
+  {
+   "slot": 11,
+   "n": 362,
+   "winPct": 0.465,
+   "topHalf": 0.423
+  },
+  {
+   "slot": 12,
+   "n": 361,
+   "winPct": 0.479,
+   "topHalf": 0.452
+  }
+ ]
+}
