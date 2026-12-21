@@ -2044,6 +2044,97 @@ function mockMixHtml(mock, rounds) {
   return `<div class="scroll"><table class="t mockmix"><thead><tr><th>Positions taken</th>${POSN.map((p) => `<th class="num">${p}</th>`).join('')}</tr></thead><tbody>${mix.map((r) => `<tr><td>Round ${r.round}, this mock <span class="faint">(usual)</span></td>${POSN.map((p) => `<td class="num">${r.mock[p]} <span class="faint">(${r.usual[p].toFixed(1)})</span></td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
 
+function draftBoard() {
+  if (S.draftBoard && S.draftBoard.players && S.draftBoard.players.length) return { ...S.draftBoard, mine: true };
+  if (S.draftFp && S.draftFp.players && S.draftFp.players.length) return S.draftFp;
+  return null;
+}
+
+// Out with the old: who won't be back, how many spots that frees for rookies,
+// and how many cuts you'll need in the week after the draft.
+const RETIRE_AGE = { QB: 38, RB: 30, WR: 32, TE: 32, K: 40 };
+function outWithOldCard() {
+  const m = S.model;
+  const me = team(m.me);
+  const y = m.league.season + 1;
+  const rp = (S.raw.league && S.raw.league.roster_positions) || [];
+  const limit = rp.filter((x) => x !== 'IR' && x !== 'TAXI').length || 25;
+  const taxi = Number(((S.raw.league || {}).settings || {}).taxi_slots || 0);
+  const picks = m.picks.filter((p) => p.season === y && p.owner === m.me).sort((a, b) => a.round - b.round || (a.slot || 99) - (b.slot || 99));
+  const lastPickV = picks.length ? Math.min(...picks.map((p) => p.v)) : 0;
+  const marks = (S.cfg.outList && S.cfg.outList[y]) || {};
+  const players = (me.roster.players || []).map((sid) => {
+    const a = me.assets.find((x) => x.id === sid) || { ...P(sid), v: 0 };
+    const why = [];
+    if (a.pos !== 'DEF' && !a.team) why.push('free agent in the NFL');
+    // Old AND fading (or very old): a 30-year-old RB still worth a lot is a trade chip, not a cut.
+    if (a.age && RETIRE_AGE[a.pos] && a.age >= RETIRE_AGE[a.pos] && (a.v < 2500 || a.age >= RETIRE_AGE[a.pos] + 3)) why.push(`${Math.floor(a.age)} and fading: retirement or release risk`);
+    if (VALUE_POS.includes(a.pos) && lastPickV && a.v < lastPickV) why.push(`worth less than your last pick (${k(a.v)} vs ${k(lastPickV)})`);
+    if (a.pos === 'DEF' && (me.roster.players || []).filter((x) => P(x).pos === 'DEF').length > 1) why.push('second defense: easy to re-add');
+    const auto = why.length > 0;
+    const mark = marks[sid] || null; // 'out' | 'keep' | null (use the suggestion)
+    const out = mark ? mark === 'out' : auto;
+    return { ...a, id: sid, why, auto, mark, out };
+  }).sort((a, b) => (b.out - a.out) || a.v - b.v);
+  const now = players.length;
+  const gone = players.filter((x) => x.out).length;
+  const kept = now - gone;
+  const open = limit + taxi - kept;
+  const after = kept + picks.length;
+  const cuts = Math.max(0, after - limit - taxi);
+  const tone = cuts > 0 ? 'down' : open - picks.length > 0 ? 'up' : '';
+  const verdict = cuts > 0
+    ? `With ${picks.length} pick${picks.length === 1 ? '' : 's'} and ${open} open spot${open === 1 ? '' : 's'}, you'll need to cut ${cuts} more player${cuts === 1 ? '' : 's'} in the week after the draft (or rookies). Consider packaging late picks to move up instead of drafting players you'll cut.`
+    : open > picks.length
+      ? `You'll have ${open - picks.length} spot${open - picks.length === 1 ? '' : 's'} left after drafting all ${picks.length} picks: room to buy another pick or keep a stash.`
+      : `Your ${picks.length} picks fit exactly into the ${open} open spots.`;
+  const row = (x) => `<tr class="${x.out ? '' : 'faint-row'}"><td><div class="who">${x.pos === 'DEF' ? '' : headshot(x.id)}<div>${S.dict[x.id] ? playerLink(x.id, x.name) : esc(x.name)}<div class="meta">${posTag(x.pos)} ${esc(x.team || 'FA')}${x.age ? ` · ${Math.floor(x.age)}` : ''}${x.inj ? ` · <span class="down">${esc(x.inj)}</span>` : ''}</div></div></div></td>
+    <td class="num">${x.v ? k(x.v) : '—'}</td><td class="small muted">${esc(x.why.join('; ')) || ''}</td>
+    <td style="white-space:nowrap"><button class="btn sm${x.out ? ' primary' : ''}" data-action="outMark" data-sid="${esc(x.id)}" data-y="${y}" data-v="out">Gone</button> <button class="btn sm${!x.out ? ' primary' : ''}" data-action="outMark" data-sid="${esc(x.id)}" data-y="${y}" data-v="keep">Back</button>${x.mark ? ` <span class="faint small" title="Your choice; the suggestion was ${x.auto ? 'gone' : 'back'}">yours</span>` : ''}</td></tr>`;
+  return `<div class="card"><div class="sec-h"><h3 style="margin:0">Out with the old</h3>${Object.keys(marks).length ? `<button class="btn sm" data-action="outReset" data-y="${y}">Back to suggestions</button>` : ''}</div>
+    <p class="lede">Who won't be back next year, and whether your ${y} picks fit. Rosters must be back to ${limit}${taxi ? ` (plus ${taxi} taxi)` : ''} a week after the draft. Suggestions: NFL free agents, older players whose value has faded, players worth less than your last pick, and a second defense. Older players who still hold value are better sold than cut: they're left as Back. Mark anyone Gone or Back.</p>
+    <div class="facts">
+      <div><span>On your roster</span><b>${now}</b><span>incl. IR</span></div>
+      <div><span>Not returning</span><b>${gone}</b><span>${players.filter((x) => x.out && !x.mark).length} suggested · ${players.filter((x) => x.out && x.mark).length} yours</span></div>
+      <div><span>Open spots</span><b>${open}</b><span>of ${limit + taxi}</span></div>
+      <div><span>${y} picks</span><b>${picks.length}</b><span>${picks.map((p) => (p.slot ? `${p.round}.${String(p.slot).padStart(2, '0')}` : roundName(p.round))).join(', ') || 'none'}</span></div>
+      <div><span>Cuts after the draft</span><b class="${tone}">${cuts}</b><span>if you make every pick</span></div>
+    </div>
+    <ul class="ev" style="margin-top:10px"><li class="d-${cuts > 0 ? 'sell' : 'good'}">${esc(verdict)}</li></ul>
+    <details class="tree" style="margin-top:6px"${gone ? ' open' : ''}><summary>Your roster (${gone} gone, ${kept} back)</summary>
+      <div class="scroll"><table class="t"><thead><tr><th>Player</th><th class="num">Value</th><th>Why</th><th></th></tr></thead><tbody>${players.map(row).join('')}</tbody></table></div>
+    </details>
+  </div>`;
+}
+
+// Every pick ${rid === m.me ? 'you own' : 'they own'}, every season Sleeper knows about, plus what you've traded away.
+function capitalCard(rid0) {
+  const m = S.model;
+  const rid = rid0 ?? m.me;
+  const me = team(rid);
+  const slotTxt = (p) => (p.slot ? `${p.round}.${String(p.slot).padStart(2, '0')}` : roundName(p.round));
+  const owned = m.picks.filter((p) => p.owner === rid).sort((a, b) => a.season - b.season || a.round - b.round || (a.slot || 99) - (b.slot || 99));
+  const gone = m.picks.filter((p) => p.orig === rid && p.owner !== rid).sort((a, b) => a.season - b.season || a.round - b.round);
+  const ranked = [...m.teams].sort((a, b) => b.pickValue - a.pickValue);
+  const rank = ranked.findIndex((t) => t.rid === rid) + 1;
+  const bySeason = m.pickSeasons.map((y) => {
+    const ps = owned.filter((p) => p.season === y);
+    const counts = {};
+    for (const p of ps) counts[p.round] = (counts[p.round] || 0) + 1;
+    const summary = Object.keys(counts).sort((a, b) => a - b).map((r) => `${counts[r]}× ${roundName(Number(r))}`).join(' · ') || 'none';
+    const lk = (m.lockedSeasons || []).includes(y);
+    return `<div class="sec-h" style="margin-top:10px"><b>${y}${lk ? ' <span class="pill mid" title="Not tradeable in Sleeper yet. Unlock on the Picks page.">locked</span>' : ''}</b><span class="muted small">${ps.length} pick${ps.length === 1 ? '' : 's'}: ${summary} · ${k(sum2(ps.map((p) => p.v)))}</span></div>
+      ${ps.map((p) => `<div class="asset"><span class="av head">PK</span><div class="nm"><b>${y} ${slotTxt(p)}</b><span class="meta">${p.orig === rid ? 'own' : `via ${esc(tname(p.orig))}`}${p.slot ? ` · ${esc(p.tier)}` : ''}</span></div><div class="vals">${k(p.v)}</div></div>`).join('')}`;
+  }).join('');
+  return `<div class="card"><h3>${rid === m.me ? 'Your' : `${esc(tname(rid))}'s`} draft capital</h3>
+    <p class="lede">Every pick ${rid === m.me ? 'you own' : 'they own'}, from Sleeper's pick ownership (refreshed every few minutes, and whenever a trade goes through). Next year's slots are projected; later years are valued as mid-round picks.</p>
+    <div class="facts"><div><span>Picks owned</span><b>${owned.length}</b></div><div><span>1sts, all years</span><b>${owned.filter((p) => p.round === 1).length}</b></div><div><span>Pick value</span><b>${k(me.pickValue)}</b></div><div><span>League rank</span><b>${ordinal(rank)}</b><span>of ${m.teams.length}</span></div></div>
+    ${bySeason}
+    ${gone.length ? `<details class="tree" style="margin-top:10px"><summary>Traded away (${gone.length})</summary>${gone.map((p) => `<div class="asset"><span class="av head">PK</span><div class="nm"><b>${p.season} ${slotTxt(p)}</b><span class="meta">now ${esc(tname(p.owner))}'s</span></div><div class="vals muted">${k(p.v)}</div></div>`).join('')}</details>` : ''}
+  </div>`;
+}
+const sum2 = (a) => a.reduce((x, y) => x + (y || 0), 0);
+
 function viewDraft() {
   const m = S.model;
   bracketPoll(); // in the playoffs the projected order follows the games
