@@ -1,5 +1,5 @@
 import { gate, lock } from '../splash/gate.js';
-import { projectBracket, playBracket, playoffRound } from '../lib/bracket.js';
+import { projectBracket, playBracket, playoffResults, playoffRound } from '../lib/bracket.js';
 import { draftLabHtml } from './draftlab-view.js';
 import { downloadPoster, drawMockDraft, downloadCanvas, drawLedger, drawCardPoster, CARD_BODY_W } from './poster.js';
 import { createSync, NEED_TEAM } from '../lib/sync.js';
@@ -805,9 +805,10 @@ function viewBracket() {
   // chances, and only the games still open played out.
   bracketPoll();
   const pw = playoffLiveWeek(), gd = pw != null ? S.gd.data[pw] : null;
-  const wb = (gd && gd.winners && gd.winners.length ? gd.winners : S.raw.brackets && S.raw.brackets.winners) || null;
   const liveSides = playoffLiveSides(gd);
-  const real = done && wb ? playBracket(wb, winP, { live: liveSides, seedOf: Object.fromEntries(seeds.map((rid, i) => [rid, i + 1])) }) : null;
+  const underWay = done && nflWeek() >= start;
+  const results = underWay ? playoffResults({ winners: (gd && gd.winners) || (S.raw.brackets && S.raw.brackets.winners) || [], losers: (S.raw.brackets && S.raw.brackets.losers) || [], matchups: S.raw.matchups || {}, settings: st, week: nflWeek() }) : {};
+  const real = underWay ? playBracket(seeds, winP, { reseed, results, live: liveSides }) : null;
   const br = real || projectBracket(seeds, winP, { reseed });
   if (!br) return '<div class="card"><p class="muted">Not enough teams for a bracket.</p></div>';
   // Points in a finished or running playoff game (one week a round only).
@@ -833,7 +834,7 @@ function viewBracket() {
   // A re-seeding league has no fixed path, so round one is listed in seed order (byes first)
   // instead of bracket order, which would wrongly suggest the 1 seed waits for 4 v 5.
   const lowSeed = (mt) => Math.min(...[...Object.keys(mt.a), ...Object.keys(mt.b)].map((rid) => br.odds[rid].seed ?? 99));
-  if (real) br.rounds.forEach((ms) => ms.sort((x, y) => lowSeed(x) - lowSeed(y)));
+  if (real && reseed) br.rounds.forEach((ms) => ms.sort((x, y) => lowSeed(x) - lowSeed(y)));
   else if (reseed) br.rounds[0].sort((x, y) => lowSeed(x) - lowSeed(y));
   const cols = br.rounds.map((ms, r) => `<div class="bk-col"><div class="bk-h"><b>${names[r]}</b><span class="faint small">${weeksOf(r)}</span></div><div class="bk-ms">${ms.map((mt) => {
     const a = top(mt.a), b = top(mt.b);
@@ -857,7 +858,7 @@ function viewBracket() {
   return `<div class="sec-h"><h2>${real ? 'Playoff bracket' : 'Projected playoff bracket'}</h2><span class="muted small">${pN} teams · ${reseed ? 're-seeded each round' : 'fixed bracket'} · ${real ? `${names[Math.min(R, br.round) - 1].toLowerCase()} ${anyLiveGame ? 'under way, odds follow the live scores' : 'next'}${gd ? ` · updated ${new Date(gd.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}` : done ? 'seeds are final' : `seeds projected${live ? ' with this week\'s live games' : ''}`}</span></div>
     ${bubble.length && !done ? `<div class="notice">Still on the bubble: ${bubble.map((t) => `${esc(t.name)} ${pct(t.playoffOdds)}`).join(' · ')}. The bracket uses the most likely seeds.</div>` : ''}
     <div class="card" id="bracket-card"><div class="sec-h"><h3 style="margin:0">${esc(m.league.name || S.raw.league.name || '')} playoffs</h3>${pngBtn('bracket-card', real ? 'Playoff bracket' : 'Projected playoff bracket', 'playoff-bracket')}</div>
-      ${reseed && R > 1 && !real ? `<p class="lede" style="margin:0 0 12px">This league re-seeds after every round: the highest seed left plays the lowest seed left${pN === 6 ? ', so in the semifinals the 1 seed gets the lowest wild-card winner and the 2 seed gets the other' : ''}. Later rounds show the likeliest opponent.</p>` : ''}
+      ${reseed && R > 1 ? `<p class="lede" style="margin:0 0 12px">This league re-seeds after every round: the highest seed left plays the lowest seed left${pN === 6 ? ', so in the semifinals the 1 seed gets the lowest wild-card winner and the 2 seed gets the other' : ''}. Later rounds show the likeliest opponent.</p>` : ''}
       <div class="scroll"><div class="bk" style="--rounds:${R + 1}">${cols}${champCol}</div></div>
       <h3 style="margin-top:18px">Title odds</h3>
       <div class="scroll"><table class="t season"><thead><tr><th class="num">Seed</th><th>Team</th><th class="num">Record</th><th class="num" title="Chance this team ends up in exactly this seed">Seed odds</th>${reachH}</tr></thead><tbody>${rows}</tbody></table></div>

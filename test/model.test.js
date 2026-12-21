@@ -112,21 +112,20 @@ test('model: the trade block leaves out a pick its lister has since traded away'
 
 test('model: in the playoffs, playoff teams pick in reverse order of their playoff finish', async () => {
   const raw = await rawFor();
+  raw.nfl = { ...raw.nfl, week: 18 }; // the playoffs are over
   const before = model(raw);
   const next = Math.min(...before.picks.map((p) => p.season)); // next year's draft
   const slotOf = (m) => Object.fromEntries(m.picks.filter((p) => p.season === next && p.round === 1).map((p) => [p.orig, p.slot]));
-  const was = slotOf(before);
-  const order = Object.entries(was).sort((a, b) => a[1] - b[1]).map(([rid]) => Number(rid));
-  const out = order.slice(0, 6), [s6, s5, s4, s3, s2, s1] = order.slice(6); // playoff teams, worst projected finish first
-  // The bottom seed wins it all; the top seed loses its first game and then the third-place game.
-  raw.brackets = { winners: [
-    { r: 1, m: 1, t1: s3, t2: s6, w: s6, l: s3 }, { r: 1, m: 2, t1: s4, t2: s5, w: s4, l: s5 },
-    { r: 2, m: 3, t1: s1, t2: s6, w: s6, l: s1 }, { r: 2, m: 4, t1: s2, t2: s4, w: s2, l: s4 }, { r: 2, m: 5, t1: s3, t2: s5, w: s3, l: s5, p: 5 },
-    { r: 3, m: 6, t1: s6, t2: s2, w: s6, l: s2, p: 1 }, { r: 3, m: 7, t1: s1, t2: s4, w: s4, l: s1, p: 3 },
-  ], losers: [] };
+  const [s1, s2, s3, s4, s5, s6] = [...before.teams].sort((a, b) => b.w - a.w || b.pf - a.pf).slice(0, 6).map((t) => t.rid);
+  const missed = before.teams.map((t) => t.rid).filter((rid) => ![s1, s2, s3, s4, s5, s6].includes(rid));
+  // The bottom seed wins it all (the league re-seeds: 1 v 6 and 2 v 4 in the semifinals);
+  // the top seed loses its semifinal and then the third-place game.
+  const game = (a, b, w) => ({ r: 1, m: 1, t1: a, t2: b, w, l: w === a ? b : a });
+  raw.brackets = { winners: [game(s3, s6, s6), game(s4, s5, s4), game(s1, s6, s6), game(s2, s4, s2), game(s3, s5, s3), game(s6, s2, s6), game(s1, s4, s4)], losers: [] };
   const m = model(raw);
   assert.equal(m.draftOrderFrom, 'playoffs');
-  const now = slotOf(m);
-  assert.deepEqual(out.map((rid) => now[rid]), out.map((rid) => was[rid]), 'teams that missed the playoffs keep their picks');
+  const was = slotOf(before), now = slotOf(m);
+  assert.deepEqual(missed.map((rid) => now[rid]), missed.map((rid) => was[rid]), 'teams that missed the playoffs keep their picks');
+  assert.deepEqual(missed.map((rid) => now[rid]).sort((a, b) => a - b), [1, 2, 3, 4, 5, 6]);
   assert.deepEqual([s5, s3, s1, s4, s2, s6].map((rid) => now[rid]), [7, 8, 9, 10, 11, 12], '6th place picks 7th, the champion picks last');
 });
