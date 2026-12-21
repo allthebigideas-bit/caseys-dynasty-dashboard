@@ -1,5 +1,5 @@
 import { gate, lock } from '../splash/gate.js';
-import { projectBracket, playoffRound } from '../lib/bracket.js';
+import { projectBracket, playBracket, playoffRound } from '../lib/bracket.js';
 import { draftLabHtml } from './draftlab-view.js';
 import { downloadPoster, drawMockDraft, downloadCanvas, drawLedger, drawCardPoster, CARD_BODY_W } from './poster.js';
 import { createSync, NEED_TEAM } from '../lib/sync.js';
@@ -189,6 +189,7 @@ async function rebuild() {
   S.buildError = null;
   if (!S.raw || !S.book) { S.model = null; return; }
   const ctx = () => ({
+    playoffLive: S.gd.playoffLive || null,
     book: S.book, dict: S.dict, fpBySid: S.aux.fpBySid || {}, proj: S.aux.proj || {}, sidToFp: S.aux.sidToFp || {},
     snaps: S.snaps, valueHistory: S.vhist, hist: S.hist, vot: S.vot, prod: S.prod, managerNotes: S.notes,
     prefs: { pickLocks: S.cfg.pickLocks || {}, strategy: S.cfg.strategy, draftOrder: S.cfg.draftOrder || 'standings', shop: S.cfg.shop || null, pickDiscount: S.cfg.pickDiscount != null ? S.cfg.pickDiscount : 0.15, youthBias: S.cfg.youthBias != null ? S.cfg.youthBias : 1, lastSeen: S.prevSeen },
@@ -740,6 +741,32 @@ function seasonLive() {
   return val;
 }
 
+// The playoff week being played, or null outside the playoffs.
+function playoffLiveWeek() {
+  const m = S.model;
+  if (!m || !S.raw) return null;
+  const w = nflWeek();
+  return w > m.league.regEnd && w <= 18 && playoffRound(S.raw.league.settings, w) != null ? w : null;
+}
+
+// This week's playoff games as they stand: { rid: { win, opp, pts } } from the Game day numbers.
+// Empty before the week's first kickoff.
+function playoffLiveSides(gd) {
+  const m = S.model, out = {};
+  if (!m || !gd || !gd.matchups.length) return out;
+  const lw = liveWeek(liveStandings({ teams: m.teams.map((t) => ({ rid: t.rid, name: t.name, w: t.w, l: t.l, t: t.t || 0, pf: t.pf, maxPf: t.maxPf || 0 })), league: S.raw.league, matchups: gd.matchups, dict: S.dict, proj: gd.proj || S.aux.proj || {}, fpBySid: S.aux.fpBySid || {}, stats: gd.stats, games: gd.games }), gd.games);
+  if (lw) for (const [rid, sd] of Object.entries(lw.sides)) out[rid] = { win: sd.win, opp: sd.oppRid, pts: sd.pts };
+  return out;
+}
+
+// Keep the playoff scores coming while the bracket is open.
+function bracketPoll() {
+  const g = S.gd, week = playoffLiveWeek();
+  if (week == null || g.busy || !gdRetryOk()) return;
+  const d = g.data[week];
+  if (!g.timer && (!d || Date.now() - d.at > GD_LIVE_MS)) gdLoad();
+}
+
 // Keep the live numbers coming while the season table is open.
 function seasonPoll() {
   const g = S.gd;
@@ -774,47 +801,67 @@ function viewBracket() {
   const seeds = order.slice(0, pN).map((t) => t.rid);
   const byRid = Object.fromEntries(teams.map((t) => [t.rid, t]));
   const winP = (a, b) => { const A = byRid[a], B = byRid[b]; return normCdf(((A.strength || 0) - (B.strength || 0)) / Math.sqrt((A.sd || 22) ** 2 + (B.sd || 22) ** 2)); };
-  const br = projectBracket(seeds, winP, { reseed });
+  // Once the playoffs are on, the bracket is Sleeper's: real results, this week's live win
+  // chances, and only the games still open played out.
+  bracketPoll();
+  const pw = playoffLiveWeek(), gd = pw != null ? S.gd.data[pw] : null;
+  const wb = (gd && gd.winners && gd.winners.length ? gd.winners : S.raw.brackets && S.raw.brackets.winners) || null;
+  const liveSides = playoffLiveSides(gd);
+  const real = done && wb ? playBracket(wb, winP, { live: liveSides, seedOf: Object.fromEntries(seeds.map((rid, i) => [rid, i + 1])) }) : null;
+  const br = real || projectBracket(seeds, winP, { reseed });
   if (!br) return '<div class="card"><p class="muted">Not enough teams for a bracket.</p></div>';
+  // Points in a finished or running playoff game (one week a round only).
+  const ptsOf = (rid, r) => { if (!real || rType !== 0) return null; const wk = start + r; if (wk === pw && liveSides[rid]) return liveSides[rid].pts; const row = ((S.raw.matchups || {})[wk] || []).find((x) => x.roster_id === rid); return row && row.points ? row.points : null; };
   const R = br.rounds.length;
   const names = R === 1 ? ['Final'] : R === 2 ? ['Semifinals', 'Final'] : R === 3 ? ['Quarterfinals', 'Semifinals', 'Final'] : br.rounds.map((_, i) => (i === R - 1 ? 'Final' : i === R - 2 ? 'Semifinals' : `Round ${i + 1}`));
   if (R === 3 && pN === 6) names[0] = 'Wild card';
   const weeksOf = (r) => { const w0 = start + (rType === 2 ? 2 * r : r); return rType === 2 || (rType === 1 && r === R - 1) ? `Weeks ${w0}–${w0 + 1}` : `Week ${w0}`; };
   const top = (dist) => { const e = Object.entries(dist).sort((a, b) => b[1] - a[1])[0]; return e ? { rid: Number(e[0]), p: e[1] } : null; };
-  const line = (x, opp, sure) => {
+  const line = (x, opp, sure, mt = {}, r = 0) => {
     if (!x) return `<div class="bk-team bye"><span class="bk-seed"></span><span class="muted">Bye</span></div>`;
     const t = byRid[x.rid], o = br.odds[x.rid];
-    const wp = opp ? winP(x.rid, opp.rid) : null;
-    return `<div class="bk-team ${t.isMe ? 'me' : ''}"><span class="bk-seed">${o.seed}</span>${teamAvatar(t)}<span class="bk-name">${tlink(x.rid)}${!sure && x.p < 0.995 ? `<span class="faint small">${pct(x.p)} to get here</span>` : ''}</span><b class="bk-p ${wp != null ? (wp >= 0.5 ? 'up' : 'down') : ''}">${wp != null ? pct(wp) : ''}</b></div>`;
+    const pts = opp ? ptsOf(x.rid, r) : null, score = pts != null ? pts.toFixed(1) : null;
+    if (mt.w != null) { // played: the real result
+      const won = mt.w === x.rid;
+      return `<div class="bk-team ${t.isMe ? 'me' : ''} ${won ? 'won' : 'lost'}"><span class="bk-seed">${o.seed ?? ''}</span>${teamAvatar(t)}<span class="bk-name">${tlink(x.rid)}<span class="faint small">${won ? 'Won' : 'Out'}</span></span><b class="bk-p ${won ? 'up' : ''}">${score ?? (won ? 'W' : 'L')}</b></div>`;
+    }
+    const lv = mt.live && liveSides[x.rid] ? liveSides[x.rid].win : null;
+    const wp = lv != null ? lv : opp ? winP(x.rid, opp.rid) : null;
+    const sub = lv != null ? `<span class="faint small">${score != null ? `${score} pts · ` : ''}live</span>` : !sure && x.p < 0.995 ? `<span class="faint small">${pct(x.p)} to get here</span>` : '';
+    return `<div class="bk-team ${t.isMe ? 'me' : ''}"><span class="bk-seed">${o.seed ?? ''}</span>${teamAvatar(t)}<span class="bk-name">${tlink(x.rid)}${sub}</span><b class="bk-p ${wp != null ? (wp >= 0.5 ? 'up' : 'down') : ''}">${wp != null ? pct(wp) : ''}</b></div>`;
   };
   // A re-seeding league has no fixed path, so round one is listed in seed order (byes first)
   // instead of bracket order, which would wrongly suggest the 1 seed waits for 4 v 5.
-  const lowSeed = (mt) => Math.min(...[...Object.keys(mt.a), ...Object.keys(mt.b)].map((rid) => br.odds[rid].seed));
-  if (reseed) br.rounds[0].sort((x, y) => lowSeed(x) - lowSeed(y));
+  const lowSeed = (mt) => Math.min(...[...Object.keys(mt.a), ...Object.keys(mt.b)].map((rid) => br.odds[rid].seed ?? 99));
+  if (real) br.rounds.forEach((ms) => ms.sort((x, y) => lowSeed(x) - lowSeed(y)));
+  else if (reseed) br.rounds[0].sort((x, y) => lowSeed(x) - lowSeed(y));
   const cols = br.rounds.map((ms, r) => `<div class="bk-col"><div class="bk-h"><b>${names[r]}</b><span class="faint small">${weeksOf(r)}</span></div><div class="bk-ms">${ms.map((mt) => {
     const a = top(mt.a), b = top(mt.b);
-    return `<div class="bk-m">${line(a, b, r === 0)}${line(b, a, r === 0)}</div>`;
+    return `<div class="bk-m">${line(a, b, r === 0, mt, r)}${line(b, a, r === 0, mt, r)}</div>`;
   }).join('')}</div></div>`).join('');
   const champ = Object.entries(br.odds).sort((a, b) => b[1].champ - a[1].champ)[0];
   const ct = byRid[champ[0]];
-  const champCol = `<div class="bk-col bk-champ"><div class="bk-h"><b>Champion</b><span class="faint small">most likely</span></div><div class="bk-ms"><div class="bk-m bk-cup ${ct.isMe ? 'me' : ''}">${icon('trophy')}${teamAvatar(ct)}<b>${tlink(ct.rid)}</b><span class="muted small">${pct(champ[1].champ)} to win it all</span></div></div></div>`;
+  const champCol = `<div class="bk-col bk-champ"><div class="bk-h"><b>Champion</b><span class="faint small">${champ[1].champ >= 0.9995 ? 'crowned' : 'most likely'}</span></div><div class="bk-ms"><div class="bk-m bk-cup ${ct.isMe ? 'me' : ''}">${icon('trophy')}${teamAvatar(ct)}<b>${tlink(ct.rid)}</b><span class="muted small">${champ[1].champ >= 0.9995 ? 'won it all' : `${pct(champ[1].champ)} to win it all`}</span></div></div></div>`;
   const rows = seeds.map((rid) => {
     const t = byRid[rid], o = br.odds[rid];
     const sureSeed = t.seedOdds ? t.seedOdds[o.seed - 1] : null;
+    if (!o) return '';
+    if (o.out) return `<tr class="${t.isMe ? 'me' : ''}"><td class="num"><b>${o.seed}</b></td><td><div class="who">${teamAvatar(t)}${tlink(rid)}</div></td><td class="num">${t.w}-${t.l}${t.t ? `-${t.t}` : ''}</td><td class="num">—</td><td colspan="${R}" class="faint">Out</td></tr>`;
     return `<tr class="${t.isMe ? 'me' : ''}"><td class="num"><b>${o.seed}</b></td><td><div class="who">${teamAvatar(t)}${tlink(rid)}</div></td><td class="num">${t.w}-${t.l}${t.t ? `-${t.t}` : ''}</td>
       <td class="num">${done || sureSeed == null ? '—' : pct(sureSeed)}</td>
       ${o.reach.slice(1).map((v, i) => `<td class="${i === R - 1 ? 'grp' : ''}"><div class="oddcell"><span>${pct(v)}</span>${bar(v, i === R - 1 ? 'gold' : v >= 0.5 ? 'green' : 'orange')}</div></td>`).join('')}</tr>`;
   }).join('');
   const reachH = br.rounds.slice(1).map((_, i) => `<th>Reach ${names[i + 1].toLowerCase()}</th>`).join('') + '<th class="grp">Win title</th>';
   const bubble = order.slice(pN - 2, pN + 2).filter((t) => t.playoffOdds != null && t.playoffOdds > 0.02 && t.playoffOdds < 0.98);
-  return `<div class="sec-h"><h2>Projected playoff bracket</h2><span class="muted small">${pN} teams · ${reseed ? 're-seeded each round' : 'fixed bracket'} · ${done ? 'seeds are final' : `seeds projected${live ? ' with this week\'s live games' : ''}`}</span></div>
+  const anyLiveGame = real && br.rounds.flat().some((mt) => mt.live);
+  return `<div class="sec-h"><h2>${real ? 'Playoff bracket' : 'Projected playoff bracket'}</h2><span class="muted small">${pN} teams · ${reseed ? 're-seeded each round' : 'fixed bracket'} · ${real ? `${names[Math.min(R, br.round) - 1].toLowerCase()} ${anyLiveGame ? 'under way, odds follow the live scores' : 'next'}${gd ? ` · updated ${new Date(gd.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}` : done ? 'seeds are final' : `seeds projected${live ? ' with this week\'s live games' : ''}`}</span></div>
     ${bubble.length && !done ? `<div class="notice">Still on the bubble: ${bubble.map((t) => `${esc(t.name)} ${pct(t.playoffOdds)}`).join(' · ')}. The bracket uses the most likely seeds.</div>` : ''}
-    <div class="card" id="bracket-card"><div class="sec-h"><h3 style="margin:0">${esc(m.league.name || S.raw.league.name || '')} playoffs</h3>${pngBtn('bracket-card', 'Projected playoff bracket', 'playoff-bracket')}</div>
-      ${reseed && R > 1 ? `<p class="lede" style="margin:0 0 12px">This league re-seeds after every round: the highest seed left plays the lowest seed left${pN === 6 ? ', so in the semifinals the 1 seed gets the lowest wild-card winner and the 2 seed gets the other' : ''}. Later rounds show the likeliest opponent.</p>` : ''}
+    <div class="card" id="bracket-card"><div class="sec-h"><h3 style="margin:0">${esc(m.league.name || S.raw.league.name || '')} playoffs</h3>${pngBtn('bracket-card', real ? 'Playoff bracket' : 'Projected playoff bracket', 'playoff-bracket')}</div>
+      ${reseed && R > 1 && !real ? `<p class="lede" style="margin:0 0 12px">This league re-seeds after every round: the highest seed left plays the lowest seed left${pN === 6 ? ', so in the semifinals the 1 seed gets the lowest wild-card winner and the 2 seed gets the other' : ''}. Later rounds show the likeliest opponent.</p>` : ''}
       <div class="scroll"><div class="bk" style="--rounds:${R + 1}">${cols}${champCol}</div></div>
       <h3 style="margin-top:18px">Title odds</h3>
       <div class="scroll"><table class="t season"><thead><tr><th class="num">Seed</th><th>Team</th><th class="num">Record</th><th class="num" title="Chance this team ends up in exactly this seed">Seed odds</th>${reachH}</tr></thead><tbody>${rows}</tbody></table></div>
-      <p class="faint small" style="margin:10px 0 0">The bracket is played out 4,000 times from these seeds. Each game uses the same win chance as the Season table: each team's best-lineup strength and how much it swings week to week. Later rounds show the likeliest team from each side, with its chance to get there; the percentage on the right of each line is its chance to win that game.</p>
+      <p class="faint small" style="margin:10px 0 0">${real ? 'Finished games show the real result and score. A game being played uses its live win chance from Game day (points so far plus what each lineup still has to play), and everything still open is played out 4,000 times from there. ' : ''}${real ? 'Games not yet started use' : 'The bracket is played out 4,000 times from these seeds. Each game uses'} the same win chance as the Season table: each team's best-lineup strength and how much it swings week to week. ${real ? '' : 'Later rounds show the likeliest team from each side, with its chance to get there; the percentage on the right of each line is its chance to win that game.'}</p>
     </div>`;
 }
 
@@ -822,6 +869,7 @@ function viewSeason() {
   const m = S.model;
   const st = S.ui.season;
   seasonPoll();
+  bracketPoll();
   const { live, teams } = seasonTeams();
   const pN = m.league.playoffTeams || 6;
   const n = m.teams.length;
@@ -915,8 +963,9 @@ function draftProjectionCard(m) {
       <td>${ownerCell(r.r1)}</td><td>${ownerCell(r.r2)}</td>
     </tr>`).join('');
   const how = method === 'standings' ? 'Order by projected final standings, worst first (from the same 3,000 simulated seasons)' : method === 'maxpf' ? 'Non-playoff teams by projected max PF, lowest first, then playoff teams by projected finish' : 'Every team by projected max PF, lowest first';
+  const howPlayoffs = m.draftOrderFrom === 'playoffs' ? ' Playoff teams are in reverse order of where they are finishing in the playoffs: real results, plus live odds for games being played.' : '';
   return `<div class="card" style="margin-top:16px"><div class="sec-h"><h3 style="margin:0">${y} draft pick projections</h3><a class="link small" href="#settings">Draft order rule: change in Settings</a></div>
-    <p class="lede">${esc(how)}. The 1st and 2nd columns show who owns each team's pick and its value now.</p>
+    <p class="lede">${esc(how)}.${howPlayoffs} The 1st and 2nd columns show who owns each team's pick and its value now.</p>
     <div class="scroll"><table class="t season"><thead><tr><th class="num">Proj. pick</th><th>Original team</th><th class="num">Record</th><th class="num">Proj. max PF</th><th class="num">Playoffs</th>${method === 'standings' ? '<th class="num">Avg pick</th><th class="num">1.01 odds</th><th class="num">Top 3</th><th>Pick range</th>' : ''}<th>1st owned by</th><th>2nd owned by</th></tr></thead><tbody>${body}</tbody></table></div></div>`;
 }
 
@@ -2051,6 +2100,7 @@ const sum2 = (a) => a.reduce((x, y) => x + (y || 0), 0);
 
 function viewDraft() {
   const m = S.model;
+  bracketPoll(); // in the playoffs the projected order follows the games
   const focus = team(S.ui.draftRid) ? S.ui.draftRid : m.me;
   const own = focus === m.me;
   const me = team(focus);
@@ -2157,7 +2207,7 @@ function viewDraft() {
         ${capitalCard(focus)}
         ${own ? outWithOldCard() : ''}
         <div class="card"><h3>How to win this draft</h3><ul class="ev">${tips.map((t) => `<li class="d-${t.dir}">${esc(t.text)}</li>`).join('')}</ul></div>
-        <div class="card"><div class="sec-h"><h3 style="margin:0">${y} draft order, rounds 1-2</h3><button class="btn sm primary" data-action="exportMock">${icon('download')}Export mock draft</button></div><p class="lede">${m.draftOrderMethod === 'standings' ? 'Order from the playoff simulation: worst projected finish picks first.' : m.draftOrderMethod === 'maxpf' ? 'Non-playoff teams by projected max PF (lowest first: best lineup each week so far, plus the same weekly pace for the rest of the season), then playoff teams by projected finish.' : 'Every team by projected max PF, lowest first.'} Change this in Settings. "Mock pick" walks ${board ? esc(board.mine ? 'your board' : board.source) : 'a prospect board (add one below)'} in order: the first three picks take the best player available, then each team weighs the next few prospects against its weakest positions (league rank by dynasty value), so a team that's stacked at a position lets that player slide. "Starter rate" is how often that slot produced a weekly starter in past classes.</p>
+        <div class="card"><div class="sec-h"><h3 style="margin:0">${y} draft order, rounds 1-2</h3><button class="btn sm primary" data-action="exportMock">${icon('download')}Export mock draft</button></div><p class="lede">${m.draftOrderMethod === 'standings' ? 'Order from the playoff simulation: worst projected finish picks first.' : m.draftOrderMethod === 'maxpf' ? 'Non-playoff teams by projected max PF (lowest first: best lineup each week so far, plus the same weekly pace for the rest of the season), then playoff teams by projected finish.' : 'Every team by projected max PF, lowest first.'} Change this in Settings. "Mock pick" walks ${board ? esc(board.mine ? 'your board' : board.source) : 'a prospect board (add one below)'} in order: the first three picks take the best player available, then each team weighs the next few prospects against its weakest positions (league rank by dynasty value), so a team that's stacked at a position lets that player slide. "Starter rate" is how often that slot produced a weekly starter in past classes.${m.draftOrderFrom === 'playoffs' ? ' Playoff teams are in reverse order of where they are finishing in the playoffs: real results, plus live odds for games being played.' : ''}</p>
           <div class="scroll"><table class="t"><thead><tr><th>Pick</th><th>Owner</th><th class="num">Record</th><th class="num">Max PF (proj.)</th><th>Mock pick</th><th class="num">Starter rate</th><th class="num">Value</th></tr></thead><tbody>${r12.map(orderRow).join('')}</tbody></table></div>
           <a class="link small" href="#picks">Every pick, ${m.pickSeasons.join(' and ')}</a></div>
         <div class="card"><div class="sec-h"><h3 style="margin:0">${y} prospect board</h3><div class="row"><span class="muted small">${board ? (board.mine ? `Your board, saved ${esc(dateStr(board.at))}` : `${esc(board.source)}`) : ''}</span><button class="btn sm" data-action="boardEdit">${board && board.mine ? 'Edit board' : 'Paste a board'}</button>${board && board.mine ? '<button class="btn sm" data-action="boardClear">Use FantasyPros</button>' : ''}</div></div>
@@ -2870,7 +2920,7 @@ function viewGameDay() {
 // on the Season table. Null on any other page.
 function gdPollWeek() {
   const page = route().page;
-  return !S.raw ? null : page === 'gameday' ? S.gd.week : (page === 'season' || page === 'overview') ? seasonLiveWeek() : null;
+  return !S.raw ? null : page === 'gameday' ? S.gd.week : (page === 'season' || page === 'overview') ? (seasonLiveWeek() ?? (page === 'season' ? playoffLiveWeek() : null)) : (page === 'bracket' || page === 'draft') ? (seasonLiveWeek() ?? playoffLiveWeek()) : null;
 }
 
 // After a failed update, wait a polling interval before trying again.
@@ -2901,6 +2951,15 @@ async function gdLoad() {
     if (!d.proj && prev) d.proj = prev.proj;
     if (!d.matchups.length && prev) d.matchups = prev.matchups;
     g.data[week] = d;
+    // Playoffs: the newest bracket and live win chances feed next year's draft order, so the
+    // projected picks move with the games. Rebuilt only when a chance moves five points.
+    if (week === playoffLiveWeek()) {
+      const sides = playoffLiveSides(d);
+      const live = Object.fromEntries(Object.entries(sides).filter(([, v]) => v.win != null).map(([rid, v]) => [rid, { win: Math.round(v.win * 20) / 20, opp: v.opp }]));
+      if (d.winners && d.winners.length) S.raw.brackets = { ...(S.raw.brackets || {}), winners: d.winners };
+      const key = JSON.stringify([live, (d.winners || []).map((x) => x.w)]);
+      if (key !== g.playoffKey) { g.playoffKey = key; g.playoffLive = live; await rebuild(); }
+    }
     g.err = d.boardError ? `Game clocks unavailable right now (${d.boardError}). Points still update.` : null;
     g.failAt = 0;
   } catch (e) {
