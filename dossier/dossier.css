@@ -1033,6 +1033,7 @@ body::before {
 .pa-duds { background-image: url("../splash/background.jpg"); background-size: 125% auto; background-position: 100% 80%; }
 .pa-grades { background-image: url("../splash/background.jpg"); background-size: 190% auto; background-position: 86% 86%; }
 @media (max-width: 760px) { .page-art { height: 92px; } .page-art .pa-title { font-size: 19px; } }
+.page-art.st-only { display: none; } /* shown by theme/stadium/stadium.css */
 
 /* Scroll bars: slim purple track, gold-to-violet thumb. */
 * { scrollbar-width: thin; scrollbar-color: rgb(var(--gold-rgb) / .7) transparent; }

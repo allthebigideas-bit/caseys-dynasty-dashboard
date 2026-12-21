@@ -55,6 +55,7 @@ const dateY = (ts) => new Date(ts).toLocaleDateString([], { month: 'short', day:
 // ---- icons ----------------------------------------------------------------------------
 
 const ICONS = {
+  football: '<path d="M4 20c-1-6 1.5-12.5 8-15 2.5-1 5.5-1.2 8-1 .2 2.5 0 5.5-1 8-2.5 6.5-9 9-15 8z"/><path d="m9.5 14.5 5-5M11 11l2 2M9.5 12.5l2 2M12.5 9.5l2 2"/>',
   download: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
@@ -290,10 +291,10 @@ const plan = () => ({ ...DEFAULT_PLAN, ...((uid() && S.plans[uid()]) || {}) });
 
 
 // ---- colour theme -----------------------------------------------------------------------------
-const THEMES = ['auto', 'dark', 'light'];
+const THEMES = ['auto', 'dark', 'light', 'stadium'];
 function curTheme() { try { return localStorage.getItem('cdd-theme') || 'auto'; } catch { return 'auto'; } }
-function themeName() { return { auto: 'Auto (follows your computer)', dark: 'Dark', light: 'Light' }[curTheme()]; }
-function themeIcon() { return { auto: 'contrast', dark: 'moon', light: 'sun' }[curTheme()]; }
+function themeName() { return { auto: 'Auto (follows your computer)', dark: 'Dark', light: 'Light', stadium: 'Stadium night game' }[curTheme()] || 'Auto (follows your computer)'; }
+function themeIcon() { return { auto: 'contrast', dark: 'moon', light: 'sun', stadium: 'football' }[curTheme()] || 'contrast'; }
 function applyTheme(t) {
   try { localStorage.setItem('cdd-theme', t); } catch { /* ignore */ }
   if (t === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
@@ -319,11 +320,14 @@ const PAGE_ART = {
   picks: ['pa-board', 'Future capital', 'Picks', 'flip'],
   market: ['pa-b5', 'Risers and fallers', 'Market'],
   wide: ['pa-grades', 'What wins, across Sleeper', 'Sleeper-wide', 'flip'],
+  // Strips only the stadium theme has art for (hidden in the other looks).
+  bracket: ['pa-tunnel', 'Win and advance', 'Playoff bracket', '', 'st-only'],
+  draftlab: ['pa-scout', 'Ten years of rookie drafts', 'Draft lab', '', 'st-only'],
 };
 function pageArt(page) {
   const a = PAGE_ART[page];
   if (!a) return '';
-  return `<div class="page-art ${a[0]} ${a[3] || ''}" role="presentation"><div class="pa-txt"><div class="pa-eyebrow">${esc(a[1])}</div><div class="pa-title">${esc(a[2])}</div></div></div>`;
+  return `<div class="page-art ${a[0]} ${a[3] || ''} ${a[4] || ''}" role="presentation"><div class="pa-txt"><div class="pa-eyebrow">${esc(a[1])}</div><div class="pa-title">${esc(a[2])}</div></div></div>`;
 }
 
 // ---- shell -----------------------------------------------------------------------------
