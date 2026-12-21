@@ -11,7 +11,7 @@ import { scoreLine, starterSlots, bestLineup, flexFilters, posMatches } from '..
 import { DEFAULT_PLAN } from '../lib/engine.js';
 import { fcTrades } from '../lib/fctrades.js';
 import { repairBoard } from '../lib/draft.js';
-import { mockDraft } from '../lib/mock.js';
+import { mockDraft, draftHistory, mockMix } from '../lib/mock.js';
 import { normName, store, nextWindowStart, sleeperWaiverDay, leagueKey } from '../lib/util.js';
 import { ownTeam } from '../lib/ownteam.js';
 import { quickRefresh } from '../lib/alerts.js';
@@ -38,7 +38,7 @@ const S = {
   trending: null,
   movers: { last: null, hist: [], alerts: null, busy: false, err: null },
   wide: { data: null, at: 0, prev: null, prevFor: null, busy: false, err: null, failAt: 0 },
-  lab: { data: null, at: 0, busy: false, err: null, failAt: 0, cls: null },
+  dlab: { data: null, at: 0, busy: false, err: null, failAt: 0, cls: null, hist: null, histFor: null },
   gd: { week: null, rid: null, forMe: null, data: {}, busy: false, err: null, failAt: 0, timer: null, sort: 'proj', dir: -1, season: null },
   pick: { q: '', leagues: null, leagueId: '', teams: null, teamUserId: '', busy: false, error: '', auto: false },
 };
@@ -1997,107 +1997,48 @@ function viewIncoming() {
 
 // ---- rookie draft ------------------------------------------------------------------------
 
-// Mock draft for next year's order: board talent weighed against each team's weakest rooms (lib/mock.js).
+// How past rookie drafts in this format went by position, from the Draft lab study (loaded on
+// demand, kept a day). Null until the study has loaded: the mock then walks the board as given.
+function mockHistory() {
+  const w = S.dlab, d = w.data;
+  const due = (!d && !w.err) || (d && Date.now() - w.at > 24 * 3600e3);
+  if (due && !w.busy && Date.now() - w.failAt > 60e3) labLoad();
+  if (!d || !Array.isArray(d.players)) return null;
+  if (w.histFor !== d) { w.hist = draftHistory(d.players, { picks: 48 }); w.histFor = d; }
+  return w.hist;
+}
+
+// Mock draft for next year's order: the board, the pace positions have gone at in past drafts,
+// and each team's weakest rooms (lib/mock.js). A team's rank at a position is the average of
+// its room's dynasty-value rank and its starters' rank, so both the future and the lineup count.
 function mockFor(m, picksY, board) {
   if (!board) return {};
   const posRank = {};
-  for (const t of m.teams) { const row = (m.positional.teams || {})[t.rid] || {}; posRank[t.rid] = Object.fromEntries(['QB', 'RB', 'WR', 'TE'].map((pos) => [pos, row[pos] ? row[pos].dynRank : null])); }
+  for (const t of m.teams) {
+    const row = (m.positional.teams || {})[t.rid] || {};
+    posRank[t.rid] = Object.fromEntries(['QB', 'RB', 'WR', 'TE'].map((pos) => { const a = row[pos] ? row[pos].dynRank : null, b = t.posRank ? t.posRank[pos] : null; return [pos, a != null && b != null ? (a + b) / 2 : a ?? b ?? null]; }));
+  }
   const order = picksY.filter((p) => p.overall).map((p) => ({ rid: p.owner, overall: p.overall }));
-  const res = mockDraft({ order, board: board.players, posRank, teams: m.teams.length });
-  return Object.fromEntries(order.map((o, i) => [o.overall, res[i]]));
+  const history = mockHistory();
+  const res = mockDraft({ order, board: board.players, posRank, teams: m.teams.length, history });
+  const out = Object.fromEntries(order.map((o, i) => [o.overall, res[i]]));
+  Object.defineProperty(out, 'mix', { value: mockMix(res, m.teams.length, history) });
+  Object.defineProperty(out, 'history', { value: history });
+  return out;
 }
-const mockWhy = (x) => (!x || !x.player ? '' : x.reason === 'bpa' ? 'Best available' : x.reason === 'need' ? `Need: ${x.needPos}${x.needRank ? ` (${ordinal(x.needRank)} in league)` : ''}` : `Fit: ${x.needPos}${x.needRank ? ` (${ordinal(x.needRank)})` : ''}`);
-
-function draftBoard() {
-  if (S.draftBoard && S.draftBoard.players && S.draftBoard.players.length) return { ...S.draftBoard, mine: true };
-  if (S.draftFp && S.draftFp.players && S.draftFp.players.length) return S.draftFp;
-  return null;
+const mockRank = (r) => (r == null ? '' : ordinal(Math.round(r)));
+const mockWhy = (x) => {
+  if (!x || !x.player) return '';
+  const base = x.reason === 'bpa' ? 'Best available' : x.reason === 'need' ? `Need: ${x.needPos}${x.needRank ? ` (${mockRank(x.needRank)} in league)` : ''}` : `Fit: ${x.needPos}${x.needRank ? ` (${mockRank(x.needRank)})` : ''}`;
+  return x.slid ? `${base} · slid: ${x.player.pos}s go later in this format` : base;
+};
+// One line a round: positions taken in the mock, beside what that round usually holds.
+function mockMixHtml(mock, rounds) {
+  const mix = (mock.mix || []).filter((r) => rounds.includes(r.round) && r.usual);
+  if (!mix.length) return '';
+  const POSN = ['QB', 'RB', 'WR', 'TE'];
+  return `<div class="scroll"><table class="t mockmix"><thead><tr><th>Positions taken</th>${POSN.map((p) => `<th class="num">${p}</th>`).join('')}</tr></thead><tbody>${mix.map((r) => `<tr><td>Round ${r.round}, this mock <span class="faint">(usual)</span></td>${POSN.map((p) => `<td class="num">${r.mock[p]} <span class="faint">(${r.usual[p].toFixed(1)})</span></td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
-
-// Out with the old: who won't be back, how many spots that frees for rookies,
-// and how many cuts you'll need in the week after the draft.
-const RETIRE_AGE = { QB: 38, RB: 30, WR: 32, TE: 32, K: 40 };
-function outWithOldCard() {
-  const m = S.model;
-  const me = team(m.me);
-  const y = m.league.season + 1;
-  const rp = (S.raw.league && S.raw.league.roster_positions) || [];
-  const limit = rp.filter((x) => x !== 'IR' && x !== 'TAXI').length || 25;
-  const taxi = Number(((S.raw.league || {}).settings || {}).taxi_slots || 0);
-  const picks = m.picks.filter((p) => p.season === y && p.owner === m.me).sort((a, b) => a.round - b.round || (a.slot || 99) - (b.slot || 99));
-  const lastPickV = picks.length ? Math.min(...picks.map((p) => p.v)) : 0;
-  const marks = (S.cfg.outList && S.cfg.outList[y]) || {};
-  const players = (me.roster.players || []).map((sid) => {
-    const a = me.assets.find((x) => x.id === sid) || { ...P(sid), v: 0 };
-    const why = [];
-    if (a.pos !== 'DEF' && !a.team) why.push('free agent in the NFL');
-    // Old AND fading (or very old): a 30-year-old RB still worth a lot is a trade chip, not a cut.
-    if (a.age && RETIRE_AGE[a.pos] && a.age >= RETIRE_AGE[a.pos] && (a.v < 2500 || a.age >= RETIRE_AGE[a.pos] + 3)) why.push(`${Math.floor(a.age)} and fading: retirement or release risk`);
-    if (VALUE_POS.includes(a.pos) && lastPickV && a.v < lastPickV) why.push(`worth less than your last pick (${k(a.v)} vs ${k(lastPickV)})`);
-    if (a.pos === 'DEF' && (me.roster.players || []).filter((x) => P(x).pos === 'DEF').length > 1) why.push('second defense: easy to re-add');
-    const auto = why.length > 0;
-    const mark = marks[sid] || null; // 'out' | 'keep' | null (use the suggestion)
-    const out = mark ? mark === 'out' : auto;
-    return { ...a, id: sid, why, auto, mark, out };
-  }).sort((a, b) => (b.out - a.out) || a.v - b.v);
-  const now = players.length;
-  const gone = players.filter((x) => x.out).length;
-  const kept = now - gone;
-  const open = limit + taxi - kept;
-  const after = kept + picks.length;
-  const cuts = Math.max(0, after - limit - taxi);
-  const tone = cuts > 0 ? 'down' : open - picks.length > 0 ? 'up' : '';
-  const verdict = cuts > 0
-    ? `With ${picks.length} pick${picks.length === 1 ? '' : 's'} and ${open} open spot${open === 1 ? '' : 's'}, you'll need to cut ${cuts} more player${cuts === 1 ? '' : 's'} in the week after the draft (or rookies). Consider packaging late picks to move up instead of drafting players you'll cut.`
-    : open > picks.length
-      ? `You'll have ${open - picks.length} spot${open - picks.length === 1 ? '' : 's'} left after drafting all ${picks.length} picks: room to buy another pick or keep a stash.`
-      : `Your ${picks.length} picks fit exactly into the ${open} open spots.`;
-  const row = (x) => `<tr class="${x.out ? '' : 'faint-row'}"><td><div class="who">${x.pos === 'DEF' ? '' : headshot(x.id)}<div>${S.dict[x.id] ? playerLink(x.id, x.name) : esc(x.name)}<div class="meta">${posTag(x.pos)} ${esc(x.team || 'FA')}${x.age ? ` · ${Math.floor(x.age)}` : ''}${x.inj ? ` · <span class="down">${esc(x.inj)}</span>` : ''}</div></div></div></td>
-    <td class="num">${x.v ? k(x.v) : '—'}</td><td class="small muted">${esc(x.why.join('; ')) || ''}</td>
-    <td style="white-space:nowrap"><button class="btn sm${x.out ? ' primary' : ''}" data-action="outMark" data-sid="${esc(x.id)}" data-y="${y}" data-v="out">Gone</button> <button class="btn sm${!x.out ? ' primary' : ''}" data-action="outMark" data-sid="${esc(x.id)}" data-y="${y}" data-v="keep">Back</button>${x.mark ? ` <span class="faint small" title="Your choice; the suggestion was ${x.auto ? 'gone' : 'back'}">yours</span>` : ''}</td></tr>`;
-  return `<div class="card"><div class="sec-h"><h3 style="margin:0">Out with the old</h3>${Object.keys(marks).length ? `<button class="btn sm" data-action="outReset" data-y="${y}">Back to suggestions</button>` : ''}</div>
-    <p class="lede">Who won't be back next year, and whether your ${y} picks fit. Rosters must be back to ${limit}${taxi ? ` (plus ${taxi} taxi)` : ''} a week after the draft. Suggestions: NFL free agents, older players whose value has faded, players worth less than your last pick, and a second defense. Older players who still hold value are better sold than cut: they're left as Back. Mark anyone Gone or Back.</p>
-    <div class="facts">
-      <div><span>On your roster</span><b>${now}</b><span>incl. IR</span></div>
-      <div><span>Not returning</span><b>${gone}</b><span>${players.filter((x) => x.out && !x.mark).length} suggested · ${players.filter((x) => x.out && x.mark).length} yours</span></div>
-      <div><span>Open spots</span><b>${open}</b><span>of ${limit + taxi}</span></div>
-      <div><span>${y} picks</span><b>${picks.length}</b><span>${picks.map((p) => (p.slot ? `${p.round}.${String(p.slot).padStart(2, '0')}` : roundName(p.round))).join(', ') || 'none'}</span></div>
-      <div><span>Cuts after the draft</span><b class="${tone}">${cuts}</b><span>if you make every pick</span></div>
-    </div>
-    <ul class="ev" style="margin-top:10px"><li class="d-${cuts > 0 ? 'sell' : 'good'}">${esc(verdict)}</li></ul>
-    <details class="tree" style="margin-top:6px"${gone ? ' open' : ''}><summary>Your roster (${gone} gone, ${kept} back)</summary>
-      <div class="scroll"><table class="t"><thead><tr><th>Player</th><th class="num">Value</th><th>Why</th><th></th></tr></thead><tbody>${players.map(row).join('')}</tbody></table></div>
-    </details>
-  </div>`;
-}
-
-// Every pick ${rid === m.me ? 'you own' : 'they own'}, every season Sleeper knows about, plus what you've traded away.
-function capitalCard(rid0) {
-  const m = S.model;
-  const rid = rid0 ?? m.me;
-  const me = team(rid);
-  const slotTxt = (p) => (p.slot ? `${p.round}.${String(p.slot).padStart(2, '0')}` : roundName(p.round));
-  const owned = m.picks.filter((p) => p.owner === rid).sort((a, b) => a.season - b.season || a.round - b.round || (a.slot || 99) - (b.slot || 99));
-  const gone = m.picks.filter((p) => p.orig === rid && p.owner !== rid).sort((a, b) => a.season - b.season || a.round - b.round);
-  const ranked = [...m.teams].sort((a, b) => b.pickValue - a.pickValue);
-  const rank = ranked.findIndex((t) => t.rid === rid) + 1;
-  const bySeason = m.pickSeasons.map((y) => {
-    const ps = owned.filter((p) => p.season === y);
-    const counts = {};
-    for (const p of ps) counts[p.round] = (counts[p.round] || 0) + 1;
-    const summary = Object.keys(counts).sort((a, b) => a - b).map((r) => `${counts[r]}× ${roundName(Number(r))}`).join(' · ') || 'none';
-    const lk = (m.lockedSeasons || []).includes(y);
-    return `<div class="sec-h" style="margin-top:10px"><b>${y}${lk ? ' <span class="pill mid" title="Not tradeable in Sleeper yet. Unlock on the Picks page.">locked</span>' : ''}</b><span class="muted small">${ps.length} pick${ps.length === 1 ? '' : 's'}: ${summary} · ${k(sum2(ps.map((p) => p.v)))}</span></div>
-      ${ps.map((p) => `<div class="asset"><span class="av head">PK</span><div class="nm"><b>${y} ${slotTxt(p)}</b><span class="meta">${p.orig === rid ? 'own' : `via ${esc(tname(p.orig))}`}${p.slot ? ` · ${esc(p.tier)}` : ''}</span></div><div class="vals">${k(p.v)}</div></div>`).join('')}`;
-  }).join('');
-  return `<div class="card"><h3>${rid === m.me ? 'Your' : `${esc(tname(rid))}'s`} draft capital</h3>
-    <p class="lede">Every pick ${rid === m.me ? 'you own' : 'they own'}, from Sleeper's pick ownership (refreshed every few minutes, and whenever a trade goes through). Next year's slots are projected; later years are valued as mid-round picks.</p>
-    <div class="facts"><div><span>Picks owned</span><b>${owned.length}</b></div><div><span>1sts, all years</span><b>${owned.filter((p) => p.round === 1).length}</b></div><div><span>Pick value</span><b>${k(me.pickValue)}</b></div><div><span>League rank</span><b>${ordinal(rank)}</b><span>of ${m.teams.length}</span></div></div>
-    ${bySeason}
-    ${gone.length ? `<details class="tree" style="margin-top:10px"><summary>Traded away (${gone.length})</summary>${gone.map((p) => `<div class="asset"><span class="av head">PK</span><div class="nm"><b>${p.season} ${slotTxt(p)}</b><span class="meta">now ${esc(tname(p.owner))}'s</span></div><div class="vals muted">${k(p.v)}</div></div>`).join('')}</details>` : ''}
-  </div>`;
-}
-const sum2 = (a) => a.reduce((x, y) => x + (y || 0), 0);
 
 function viewDraft() {
   const m = S.model;
@@ -2208,8 +2149,9 @@ function viewDraft() {
         ${capitalCard(focus)}
         ${own ? outWithOldCard() : ''}
         <div class="card"><h3>How to win this draft</h3><ul class="ev">${tips.map((t) => `<li class="d-${t.dir}">${esc(t.text)}</li>`).join('')}</ul></div>
-        <div class="card"><div class="sec-h"><h3 style="margin:0">${y} draft order, rounds 1-2</h3><button class="btn sm primary" data-action="exportMock">${icon('download')}Export mock draft</button></div><p class="lede">${m.draftOrderMethod === 'standings' ? 'Order from the playoff simulation: worst projected finish picks first.' : m.draftOrderMethod === 'maxpf' ? 'Non-playoff teams by projected max PF (lowest first: best lineup each week so far, plus the same weekly pace for the rest of the season), then playoff teams by projected finish.' : 'Every team by projected max PF, lowest first.'} Change this in Settings. "Mock pick" walks ${board ? esc(board.mine ? 'your board' : board.source) : 'a prospect board (add one below)'} in order: the first three picks take the best player available, then each team weighs the next few prospects against its weakest positions (league rank by dynasty value), so a team that's stacked at a position lets that player slide. "Starter rate" is how often that slot produced a weekly starter in past classes.${m.draftOrderFrom === 'playoffs' ? ' Playoff teams are in reverse order of where they are finishing in the playoffs: real results, plus live odds for games being played.' : ''}</p>
+        <div class="card"><div class="sec-h"><h3 style="margin:0">${y} draft order, rounds 1-2</h3><button class="btn sm primary" data-action="exportMock">${icon('download')}Export mock draft</button></div><p class="lede">${m.draftOrderMethod === 'standings' ? 'Order from the playoff simulation: worst projected finish picks first.' : m.draftOrderMethod === 'maxpf' ? 'Non-playoff teams by projected max PF (lowest first: best lineup each week so far, plus the same weekly pace for the rest of the season), then playoff teams by projected finish.' : 'Every team by projected max PF, lowest first.'} Change this in Settings. "Mock pick" starts from ${board ? esc(board.mine ? 'your board' : board.source) : 'a prospect board (add one below)'}, then makes it draft like this format does. ${mock.history ? `Rookie drafts from ${mock.history.classes[0]} to ${mock.history.classes[mock.history.classes.length - 1]} (12 teams, one quarterback) set how many of each position are usually gone by each pick: a pick that would run past that, such as a third quarterback in round one, is held back and the player slides.` : 'The Draft lab study has not loaded yet, so positions are not yet paced against past drafts.'} Each team then weighs the next few prospects against its weakest positions (league rank of its room by dynasty value and by starters), so a stacked team lets that player slide; the first three picks hardly look at need. "Starter rate" is how often that slot produced a weekly starter in past classes.${m.draftOrderFrom === 'playoffs' ? ' Playoff teams are in reverse order of where they are finishing in the playoffs: real results, plus live odds for games being played.' : ''}</p>
           <div class="scroll"><table class="t"><thead><tr><th>Pick</th><th>Owner</th><th class="num">Record</th><th class="num">Max PF (proj.)</th><th>Mock pick</th><th class="num">Starter rate</th><th class="num">Value</th></tr></thead><tbody>${r12.map(orderRow).join('')}</tbody></table></div>
+          ${mockMixHtml(mock, [1, 2])}
           <a class="link small" href="#picks">Every pick, ${m.pickSeasons.join(' and ')}</a></div>
         <div class="card"><div class="sec-h"><h3 style="margin:0">${y} prospect board</h3><div class="row"><span class="muted small">${board ? (board.mine ? `Your board, saved ${esc(dateStr(board.at))}` : `${esc(board.source)}`) : ''}</span><button class="btn sm" data-action="boardEdit">${board && board.mine ? 'Edit board' : 'Paste a board'}</button>${board && board.mine ? '<button class="btn sm" data-action="boardClear">Use FantasyPros</button>' : ''}</div></div>
           ${S.ui.boardEdit ? `<p class="lede">Paste any ranking, one player per line. Works with CBS Sports' prospect rankings copied straight from the page (defensive players are skipped), or simple lines like "1. Jeremiah Smith WR Ohio State". Copy it from your favourite site's ${y} rookie or devy rankings. Add "Tier 2" on a line to keep tiers.</p><textarea class="note" id="board-text" style="min-height:220px">${esc(board && board.mine ? board.players.map((p) => `${p.srcRank || p.rank} ${p.name} ${p.school || ''}${p.cls ? ` ${p.cls}` : ''} ${p.pos}${p.posRank ? ` ${p.posRank}` : ''}${p.ht ? ` ${p.ht}` : ''}${p.wt ? ` ${p.wt}` : ''}${p.tier ? ` Tier ${p.tier}` : ''}`).join('\n') : '')}</textarea><div class="row" style="margin-top:8px"><button class="btn primary sm" data-action="boardSave">Save board</button><button class="btn sm" data-action="boardEdit">Cancel</button></div>` : ''}
@@ -3059,7 +3001,7 @@ const LAB_URL = 'https://raw.githubusercontent.com/allthebigideas-bit/caseys-dyn
 
 // Load the study, kept for a day.
 async function labLoad() {
-  const w = S.lab;
+  const w = S.dlab;
   if (w.busy) return;
   w.busy = true;
   try {
@@ -3076,11 +3018,11 @@ async function labLoad() {
     if (kept) { w.data = kept.data; w.at = kept.at; }
   }
   w.busy = false;
-  if (route().page === 'draftlab') render();
+  if (['draftlab', 'draft'].includes(route().page)) render();
 }
 
 function viewDraftLab(tab) {
-  const w = S.lab, d = w.data;
+  const w = S.dlab, d = w.data;
   const due = (!d && !w.err) || (d && Date.now() - w.at > 24 * 3600e3);
   if (due && !w.busy && Date.now() - w.failAt > 60e3) labLoad();
   if (!d) return `<div class="sec-h"><h2>Draft lab</h2></div><div class="card"><p class="muted">${w.err ? `The rookie-draft study isn't available (${esc(w.err)}). It is rebuilt every Tuesday.` : 'Loading ten years of rookie drafts…'}</p></div>`;
@@ -4685,12 +4627,12 @@ function mockDraftPoster() {
           owner: tname(p.owner), avatar: avatarUrl(team(p.owner)), isMe: p.owner === focus,
           via: p.orig !== p.owner ? tname(p.orig) : '',
           player: proj ? { name: proj.name, pos: proj.pos, school: proj.school || '' } : null,
-          why: mk && mk.reason !== 'bpa' ? `${mk.reason === 'need' ? 'Need' : 'Fit'} ${mk.needPos}${mk.needRank ? ` · ${ordinal(mk.needRank)}` : ''}` : '',
+          why: mk && mk.reason !== 'bpa' ? `${mk.reason === 'need' ? 'Need' : 'Fit'} ${mk.needPos}${mk.needRank ? ` · ${ordinal(Math.round(mk.needRank))}` : ''}` : '',
         };
       }),
     })),
     notes: [
-      board ? `Prospects come from ${board.mine ? 'your own board' : board.source}. Picks 1-3 take the best available; after that each team weighs the next few prospects against its weakest rooms ("Need RB · 11th" = 11th-best RB room in the league).` : `No ${y} prospect board yet, so picks show "Best available". Add a board on the Rookie draft page.`,
+      board ? `Prospects come from ${board.mine ? 'your own board' : board.source}${mock.history ? ', paced by how many of each position past rookie drafts in this format had taken by each pick' : ''}. Each team weighs the next few prospects against its weakest rooms ("Need RB · 11th" = 11th-best RB room in the league).` : `No ${y} prospect board yet, so picks show "Best available". Add a board on the Rookie draft page.`,
       'Slots are projected from the playoff simulation and change week to week until the season ends.',
     ],
   };
@@ -5445,7 +5387,7 @@ const actions = {
   votPos(el) { const p = el.dataset.pos; S.ui.vot.pos[p] = !S.ui.vot.pos[p]; if (!Object.values(S.ui.vot.pos).some(Boolean)) S.ui.vot.pos[p] = true; render(); },
   worstMode(el) { S.ui.worstMode = el.dataset.mode; render(); },
   worstBasis(el) { S.ui.worstBasis = el.dataset.basis; render(); },
-  labClass(el) { S.lab.cls = el.dataset.cls === 'all' ? 'all' : Number(el.dataset.cls); render(); },
+  labClass(el) { S.dlab.cls = el.dataset.cls === 'all' ? 'all' : Number(el.dataset.cls); render(); },
   votWhen(el) { S.ui.vot.when = el.dataset.when; render(); },
   votFrom(el) { S.ui.vot.from = el.dataset.from; render(); },
   votTrades(el) { S.ui.sumHi = Number(el.dataset.rid); location.hash = '#summary'; setTimeout(() => { const r = document.getElementById('sum-hl'); if (r) r.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 120); },
