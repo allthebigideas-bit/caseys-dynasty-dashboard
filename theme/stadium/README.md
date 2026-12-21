@@ -12,8 +12,9 @@ on `<html>`, saved as `cdd-theme`). All rules are in `stadium.css`, scoped to th
 ## Artwork
 
 Each picture is optional: its slot falls back to a painted turf gradient. Wide strips are
-cropped to a short band (`background-size: cover`, centred), so the subject must sit in the
-middle horizontal band, on the side away from the title.
+cropped to a short band (`background-size: cover`); each strip's `background-position` in
+`stadium.css` picks the band, so set it when a picture changes. The subject sits on the side
+away from the title.
 
 | File | Shape | Used for | Subject side |
 |---|---|---|---|

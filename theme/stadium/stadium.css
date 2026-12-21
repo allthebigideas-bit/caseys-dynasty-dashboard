@@ -201,7 +201,7 @@
 /* Page headers: a strip of night-game art. The picture sits over an end-zone
    hatch, so the strip still reads as the field if the picture is missing. */
 :root[data-theme="stadium"] .page-art {
-  height: 124px; border-color: var(--chalk-dim); border-radius: 10px;
+  height: 172px; border-color: var(--chalk-dim); border-radius: 10px;
   background-color: #0a2318; background-size: cover; background-position: 50% 50%;
   box-shadow: 0 8px 24px rgb(0 0 0 / .35), inset 0 0 0 1px rgb(0 0 0 / .4);
 }
@@ -213,22 +213,22 @@
 :root[data-theme="stadium"] .page-art .pa-eyebrow { font-family: var(--display); font-size: 13.5px; letter-spacing: .2em; color: var(--gold); text-shadow: 0 0 8px rgb(var(--gold-rgb) / .5); }
 :root[data-theme="stadium"] .page-art .pa-title { font-family: var(--display); font-size: 36px; font-weight: 800; letter-spacing: .03em; text-transform: uppercase; }
 
-:root[data-theme="stadium"] .pa-b1 { background-image: url("b1.jpg"), linear-gradient(120deg, #123a27, #06140e); }
-:root[data-theme="stadium"] .pa-b2 { background-image: url("b2.jpg"), linear-gradient(120deg, #123a27, #06140e); }
-:root[data-theme="stadium"] .pa-b3 { background-image: url("b3.jpg"), linear-gradient(120deg, #123a27, #06140e); }
-:root[data-theme="stadium"] .pa-b4 { background-image: url("b4.jpg"), linear-gradient(120deg, #123a27, #06140e); }
-:root[data-theme="stadium"] .pa-b5 { background-image: url("b5.jpg"), linear-gradient(120deg, #123a27, #06140e); }
-:root[data-theme="stadium"] .pa-trophy { background-image: url("trophy.jpg"), linear-gradient(120deg, #123a27, #06140e); }
-:root[data-theme="stadium"] .pa-winners { background-image: url("winners.jpg"), linear-gradient(120deg, #123a27, #06140e); }
-:root[data-theme="stadium"] .pa-qb { background-image: url("qb.jpg"), linear-gradient(120deg, #123a27, #06140e); }
-:root[data-theme="stadium"] .pa-board { background-image: url("board.jpg"), linear-gradient(240deg, #123a27, #06140e); }
-:root[data-theme="stadium"] .pa-duds { background-image: url("duds.jpg"), linear-gradient(240deg, #123a27, #06140e); }
-:root[data-theme="stadium"] .pa-grades { background-image: url("grades.jpg"), linear-gradient(240deg, #123a27, #06140e); }
-:root[data-theme="stadium"] .pa-tunnel { background-image: url("tunnel.jpg"), linear-gradient(120deg, #123a27, #06140e); }
-:root[data-theme="stadium"] .pa-scout { background-image: url("scout.jpg"), linear-gradient(120deg, #123a27, #06140e); }
+:root[data-theme="stadium"] .pa-b1 { background-position: 50% 42%; background-image: url("b1.jpg"), linear-gradient(120deg, #123a27, #06140e); }
+:root[data-theme="stadium"] .pa-b2 { background-position: 50% 42%; background-image: url("b2.jpg"), linear-gradient(120deg, #123a27, #06140e); }
+:root[data-theme="stadium"] .pa-b3 { background-position: 50% 9%; background-image: url("b3.jpg"), linear-gradient(120deg, #123a27, #06140e); }
+:root[data-theme="stadium"] .pa-b4 { background-position: 50% 21%; background-image: url("b4.jpg"), linear-gradient(120deg, #123a27, #06140e); }
+:root[data-theme="stadium"] .pa-b5 { background-position: 50% 46%; background-image: url("b5.jpg"), linear-gradient(120deg, #123a27, #06140e); }
+:root[data-theme="stadium"] .pa-trophy { background-position: 50% 38%; background-image: url("trophy.jpg"), linear-gradient(120deg, #123a27, #06140e); }
+:root[data-theme="stadium"] .pa-winners { background-position: 50% 27%; background-image: url("winners.jpg"), linear-gradient(120deg, #123a27, #06140e); }
+:root[data-theme="stadium"] .pa-qb { background-position: 50% 27%; background-image: url("qb.jpg"), linear-gradient(120deg, #123a27, #06140e); }
+:root[data-theme="stadium"] .pa-board { background-position: 50% 45%; background-image: url("board.jpg"), linear-gradient(240deg, #123a27, #06140e); }
+:root[data-theme="stadium"] .pa-duds { background-position: 50% 58%; background-image: url("duds.jpg"), linear-gradient(240deg, #123a27, #06140e); }
+:root[data-theme="stadium"] .pa-grades { background-position: 50% 50%; background-image: url("grades.jpg"), linear-gradient(240deg, #123a27, #06140e); }
+:root[data-theme="stadium"] .pa-tunnel { background-position: 50% 50%; background-image: url("tunnel.jpg"), linear-gradient(120deg, #123a27, #06140e); }
+:root[data-theme="stadium"] .pa-scout { background-position: 50% 18%; background-image: url("scout.jpg"), linear-gradient(120deg, #123a27, #06140e); }
 
 /* Overview banner. */
-:root[data-theme="stadium"] .art-banner { border-color: var(--chalk-dim); background: url("hero.jpg") 0% 40% / cover no-repeat, linear-gradient(120deg, #123a27, #06140e); }
+:root[data-theme="stadium"] .art-banner { border-color: var(--chalk-dim); background: linear-gradient(90deg, transparent 0 190px, #030c08 336px) left center / 340px 100% no-repeat, url("hero.jpg") left center / auto 100% no-repeat, #030c08; }
 :root[data-theme="stadium"] .art-banner::before,
 :root[data-theme="stadium"] .art-banner.gloom::before { background: linear-gradient(90deg, rgb(3 12 8 / .1) 0%, rgb(3 12 8 / .55) 42%, rgb(3 12 8 / .93) 70%); }
 :root[data-theme="stadium"] .art-banner.slim::before { background: linear-gradient(180deg, rgb(3 12 8 / .1), rgb(3 12 8 / .78)); }
@@ -239,7 +239,7 @@
 :root[data-theme="stadium"] .art-stats span { font-family: var(--display); font-size: 12px; letter-spacing: .14em; color: var(--muted); }
 
 @media (max-width: 760px) {
-  :root[data-theme="stadium"] .page-art { height: 96px; }
+  :root[data-theme="stadium"] .page-art { height: 120px; }
   :root[data-theme="stadium"] .page-art .pa-title { font-size: 26px; }
   :root[data-theme="stadium"] .art-txt h1 { font-size: 30px; }
 }
