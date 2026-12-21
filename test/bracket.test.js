@@ -118,3 +118,23 @@ test('no published bracket: nothing to follow', () => {
   assert.equal(playBracket([], () => 0.5), null);
   assert.equal(playBracket([{ r: 1, m: 1, t1: null, t2: null }], () => 0.5), null);
 });
+
+import { playoffPlaces } from '../lib/bracket.js';
+
+test('expected playoff places follow results, place games and live odds', () => {
+  // Round one played (6 beat 3, 4 beat 5); semis 1 v 6 and 2 v 4 open; 5th-place game 3 v 5 open.
+  const even = playoffPlaces(sleeper(), () => 0.5);
+  assert.ok(Math.abs(even[1] - 2.5) < 0.15 && Math.abs(even[6] - 2.5) < 0.15, 'semifinalists average 2.5');
+  assert.ok(Math.abs(even[3] - 5.5) < 0.15 && Math.abs(even[5] - 5.5) < 0.15, 'round-one losers play for 5th');
+  // The 6 seed is a heavy live favourite: he is now expected to finish ahead of the 1 seed.
+  const live = playoffPlaces(sleeper(), () => 0.5, { live: { 6: { win: 0.95, opp: 1 }, 1: { win: 0.05, opp: 6 } } });
+  assert.ok(live[6] < 2 && live[1] > 3);
+  // Everything decided: exact places.
+  const done = playoffPlaces([
+    { r: 1, m: 1, t1: 3, t2: 6, w: 6, l: 3 }, { r: 1, m: 2, t1: 4, t2: 5, w: 4, l: 5 },
+    { r: 2, m: 3, t1: 1, t2: 6, w: 6, l: 1 }, { r: 2, m: 4, t1: 2, t2: 4, w: 2, l: 4 }, { r: 2, m: 5, t1: 3, t2: 5, w: 5, l: 3, p: 5 },
+    { r: 3, m: 6, t1: 6, t2: 2, w: 2, l: 6, p: 1 }, { r: 3, m: 7, t1: 1, t2: 4, w: 1, l: 4, p: 3 },
+  ], () => 0.5);
+  assert.deepEqual(done, { 1: 3, 2: 1, 3: 6, 4: 4, 5: 5, 6: 2 });
+  assert.equal(playoffPlaces([], () => 0.5), null);
+});
