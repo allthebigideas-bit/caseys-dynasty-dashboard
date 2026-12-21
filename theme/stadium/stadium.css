@@ -1,0 +1,246 @@
+/* Stadium night game: a second look for the dashboard, switched on with
+   <html data-theme="stadium"> (the theme button in the top bar).
+
+   Dark turf under floodlights, chalk yard lines, amber scoreboard bulbs.
+   Everything here is scoped to that attribute, so the purple-and-gold look is
+   untouched. Artwork lives beside this file (see README.md); every slot has a
+   painted-in-CSS fallback, so a missing picture leaves turf, not a hole. */
+
+@font-face { font-family: "Barlow Condensed"; font-weight: 600; font-display: swap; src: url("fonts/barlow-condensed-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Barlow Condensed"; font-weight: 700; font-display: swap; src: url("fonts/barlow-condensed-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "Barlow Condensed"; font-weight: 800; font-display: swap; src: url("fonts/barlow-condensed-latin-800-normal.woff2") format("woff2"); }
+@font-face { font-family: "DSEG7"; font-weight: 700; font-display: swap; src: url("fonts/DSEG7ClassicMini-Bold.woff2") format("woff2"); }
+
+:root[data-theme="stadium"] {
+  /* turf and night */
+  --bg: #05130d;
+  --side: #071a12;
+  --card: #0b2118;
+  --card-2: #0f2a1e;
+  --line: #1b3d2d;
+  --line-2: #2a5a43;
+  --surf-1: #0d261b;
+  --surf-2: #123224;
+  --surf-3: #1a4331;
+  /* chalk */
+  --text: #f4f8f2;
+  --text-2: #d5e4d9;
+  --muted: #a5c0b0;
+  --faint: #7c9c8a;
+  /* floodlight blue-white: links, active states, chart accent */
+  --violet: #4fc3ff;
+  --violet-2: #a3e2ff;
+  --violet-deep: #0e5f8c;
+  --violet-soft: rgb(79 195 255 / .14);
+  /* scoreboard amber */
+  --gold: #ffc02e;
+  --gold-2: #ffe08a;
+  --gold-ink: #14120a;
+  /* status */
+  --green: #37d67a;
+  --orange: #ff9a3d;
+  --red: #ff5d5d;
+  --blue: #5aa9ff;
+  --good-t: #86ecb0;
+  --bad-t: #ffa3a3;
+  --warn-t: #ffc98a;
+  --note-t: #ffd978;
+  --note-t2: #efe6c6;
+  --accent-t: #a3e2ff;
+  --blue-t: #a6d0ff;
+  --pink-t: #ffa3cf;
+  --on-strong: #f2fff7;
+  --accent-rgb: 79 195 255;
+  --accent2-rgb: 163 226 255;
+  --red-rgb: 255 93 93;
+  --green-rgb: 55 214 122;
+  --orange-rgb: 255 154 61;
+  --gold-rgb: 255 192 46;
+  --blue-rgb: 90 169 255;
+  --ink-rgb: 255 255 255;
+  --deep-rgb: 5 19 13;
+  --deep2-rgb: 14 42 30;
+  --scrim-rgb: 2 8 5;
+  --topbar: rgb(5 19 13 / .92);
+  --frame-op: .5;
+  --side-fade: 30%;
+  /* theme-only */
+  --chalk: rgb(244 248 242 / .9);
+  --chalk-dim: rgb(244 248 242 / .14);
+  --led-off: rgb(255 192 46 / .13);
+  --display: "Barlow Condensed", "Arial Narrow", "Inter", system-ui, sans-serif;
+  --led: "DSEG7", "Barlow Condensed", ui-monospace, monospace;
+  color-scheme: dark;
+}
+
+/* ---- the field ---------------------------------------------------------------- */
+
+/* Mown stripes every five yards, a chalk line between them. Fixed, so the page
+   scrolls over the field the way a broadcast graphic does. */
+:root[data-theme="stadium"] body {
+  background:
+    radial-gradient(120% 70% at 50% -10%, rgb(255 244 200 / .10), transparent 60%),
+    repeating-linear-gradient(90deg, transparent 0 159px, var(--chalk-dim) 159px 160px),
+    repeating-linear-gradient(90deg, rgb(255 255 255 / .022) 0 160px, transparent 160px 320px),
+    var(--bg);
+  background-attachment: fixed;
+}
+:root[data-theme="stadium"] body::before { background-image: url("bg.jpg"); }
+
+/* Sidebar: the tunnel side of the stadium. Portrait art at the foot. */
+:root[data-theme="stadium"] .side {
+  background:
+    linear-gradient(0deg, color-mix(in srgb, var(--side) var(--side-fade), transparent) 0%, var(--side) 340px),
+    url("side.jpg") center bottom / 100% auto no-repeat,
+    linear-gradient(180deg, #0a2318, var(--side) 40%);
+  border-right: 2px solid var(--chalk-dim);
+}
+:root[data-theme="stadium"] .logo span b { font-family: var(--display); font-size: 22px; letter-spacing: .04em; color: var(--gold); }
+:root[data-theme="stadium"] .nav-h { font-family: var(--display); font-weight: 700; font-size: 12.5px; letter-spacing: .16em; text-transform: uppercase; color: var(--faint); }
+:root[data-theme="stadium"] .nav a.on { border-color: rgb(var(--gold-rgb) / .5); background: linear-gradient(90deg, rgb(var(--gold-rgb) / .16), transparent 80%); }
+/* Active page: the orange down marker on the sideline. */
+:root[data-theme="stadium"] .nav a.on::before { top: 6px; bottom: 6px; width: 4px; border-radius: 2px; background: linear-gradient(180deg, #ff8a2a, var(--gold)); box-shadow: 0 0 10px rgb(255 138 42 / .6); }
+
+:root[data-theme="stadium"] .top { border-bottom: 1px solid var(--chalk-dim); }
+
+/* ---- headings: scoreboard panels ------------------------------------------------ */
+
+/* Section titles are a strip of the scoreboard: black panel, amber bulbs. */
+:root[data-theme="stadium"] .sec-h h2,
+:root[data-theme="stadium"] h1.page {
+  font-family: var(--display); font-size: 16px; font-weight: 800; letter-spacing: .12em;
+  padding: 5px 16px 4px 14px; margin-left: 0;
+  color: var(--gold);
+  background:
+    radial-gradient(circle at 2px 2px, rgb(255 192 46 / .10) 1px, transparent 1.4px) 0 0 / 5px 5px,
+    linear-gradient(180deg, #0a0d0a, #050705);
+  clip-path: none; border-radius: 5px;
+  border: 1px solid #2b2a1c;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / .6), 0 0 0 1px rgb(var(--gold-rgb) / .12), 0 4px 14px rgb(0 0 0 / .35);
+  text-shadow: 0 0 8px rgb(var(--gold-rgb) / .55);
+}
+:root[data-theme="stadium"] .card h1.page { all: unset; display: block; font-family: var(--display); font-size: 28px; font-weight: 800; letter-spacing: .02em; margin: 2px 0; color: var(--text); }
+
+/* Card titles: chalk lettering on a yard-line tab, hash marks trailing off. */
+:root[data-theme="stadium"] .card > h3 {
+  font-family: var(--display); font-size: 16px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+  padding: 4px 34px 3px 26px;
+  background:
+    repeating-linear-gradient(90deg, transparent 0 7px, var(--chalk-dim) 7px 9px) right 6px center / 22px 9px no-repeat,
+    linear-gradient(90deg, rgb(244 248 242 / .13), rgb(244 248 242 / .03) 85%, transparent);
+  border-left: 4px solid var(--chalk);
+}
+:root[data-theme="stadium"] .card > h3::before { border-top-color: #8d948c; }
+
+/* ---- cards and tables ------------------------------------------------------------ */
+
+:root[data-theme="stadium"] .card { background: color-mix(in srgb, var(--card) 93%, transparent); border-color: var(--line); box-shadow: inset 0 1px 0 rgb(255 255 255 / .04); }
+:root[data-theme="stadium"] .tile.hot { border-color: rgb(var(--gold-rgb) / .55); background: linear-gradient(135deg, rgb(var(--gold-rgb) / .14), transparent 70%), var(--card); }
+:root[data-theme="stadium"] .tile.hot svg.i { color: var(--gold); }
+
+/* Table heads read like the numbers painted on the field. */
+:root[data-theme="stadium"] table.t th { font-family: var(--display); font-size: 13.5px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); border-bottom: 2px solid var(--chalk-dim); }
+:root[data-theme="stadium"] table.t th.sortable.on { color: var(--gold); }
+:root[data-theme="stadium"] table.t tbody tr:nth-child(even) td { background: rgb(255 255 255 / .018); }
+:root[data-theme="stadium"] table.t tr.me td:first-child { box-shadow: inset 4px 0 0 var(--gold); }
+:root[data-theme="stadium"] table.t tr.me td { background: rgb(var(--gold-rgb) / .07); }
+
+/* ---- numbers: the scoreboard ------------------------------------------------------- */
+
+/* Headline numbers are lit bulbs. Only on elements that hold plain figures. */
+:root[data-theme="stadium"] .tile .num,
+:root[data-theme="stadium"] .art-stats b {
+  font-family: var(--display); font-weight: 800; font-size: 32px; letter-spacing: .02em; line-height: 1;
+  color: var(--gold); text-shadow: 0 0 12px rgb(var(--gold-rgb) / .45);
+  font-variant-numeric: tabular-nums;
+}
+:root[data-theme="stadium"] .art-stats b { font-size: 19px; }
+:root[data-theme="stadium"] .tile .lab { font-family: var(--display); font-weight: 600; font-size: 13.5px; letter-spacing: .1em; text-transform: uppercase; }
+
+/* Game day: the score is the scoreboard. */
+:root[data-theme="stadium"] .gd-score {
+  padding: 10px 18px 8px; border-radius: 8px;
+  background:
+    radial-gradient(circle at 2px 2px, rgb(255 192 46 / .08) 1px, transparent 1.4px) 0 0 / 5px 5px,
+    linear-gradient(180deg, #0a0d0a, #040604);
+  border: 1px solid #2b2a1c; box-shadow: inset 0 0 18px rgb(0 0 0 / .8), 0 6px 18px rgb(0 0 0 / .4);
+}
+:root[data-theme="stadium"] .gd-big { font-family: var(--led); font-size: 34px; font-weight: 700; letter-spacing: .02em; color: var(--gold); text-shadow: 0 0 12px rgb(var(--gold-rgb) / .6); }
+:root[data-theme="stadium"] .gd-big .lead { color: #fff3c4; text-shadow: 0 0 14px rgb(var(--gold-rgb) / .9); }
+:root[data-theme="stadium"] .gd-big i, :root[data-theme="stadium"] .gd-proj i { font-family: var(--display); font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); text-shadow: none; }
+:root[data-theme="stadium"] .gd-proj { font-family: var(--display); font-weight: 600; font-size: 15px; color: var(--text-2); }
+:root[data-theme="stadium"] .gd-tn a { font-family: var(--display); font-weight: 700; font-size: 28px; letter-spacing: .02em; color: var(--text); }
+
+/* Bars: the first-down chain. Ten-yard links, amber fill. */
+:root[data-theme="stadium"] .bar { height: 7px; border-radius: 2px; background: var(--surf-3); }
+:root[data-theme="stadium"] .bar i { border-radius: 2px; background-image: repeating-linear-gradient(90deg, transparent 0 9px, rgb(0 0 0 / .35) 9px 10px); }
+
+/* ---- controls ----------------------------------------------------------------------- */
+
+:root[data-theme="stadium"] .btn { font-family: var(--display); font-weight: 700; font-size: 14.5px; letter-spacing: .06em; text-transform: uppercase; }
+:root[data-theme="stadium"] .btn.primary { background: linear-gradient(180deg, var(--gold-2), var(--gold) 60%, #d99414); color: var(--gold-ink); }
+:root[data-theme="stadium"] .seg button { font-family: var(--display); font-weight: 700; font-size: 14px; letter-spacing: .06em; text-transform: uppercase; }
+:root[data-theme="stadium"] .seg button.on { color: var(--gold-ink); background: linear-gradient(180deg, var(--gold-2), var(--gold)); box-shadow: 0 0 14px rgb(var(--gold-rgb) / .4); }
+:root[data-theme="stadium"] .pill { font-family: var(--display); font-weight: 700; font-size: 12.5px; letter-spacing: .08em; text-transform: uppercase; border-radius: 4px; }
+:root[data-theme="stadium"] .pos { font-family: var(--display); font-size: 12.5px; letter-spacing: .04em; border-radius: 3px; }
+
+/* The on/off switch is a football: off at your own goal line, on in the end zone. */
+:root[data-theme="stadium"] .toggle .sw { width: 40px; height: 20px; border-radius: 4px; background: repeating-linear-gradient(90deg, var(--surf-3) 0 7px, rgb(255 255 255 / .12) 7px 8px); border: 1px solid var(--line-2); }
+:root[data-theme="stadium"] .toggle .sw::after {
+  top: 3px; left: 3px; width: 18px; height: 12px; border-radius: 50%;
+  background: linear-gradient(90deg, transparent 0 7px, #fff 7px 11px, transparent 11px) center / 100% 2px no-repeat, radial-gradient(ellipse at 50% 35%, #b5652a, #6e3511);
+}
+:root[data-theme="stadium"] .toggle.on .sw { background: repeating-linear-gradient(90deg, #17603c 0 7px, rgb(255 255 255 / .2) 7px 8px); border-color: var(--green); }
+:root[data-theme="stadium"] .toggle.on .sw::after { left: 17px; }
+
+:root[data-theme="stadium"] * { scrollbar-color: rgb(var(--gold-rgb) / .6) transparent; }
+:root[data-theme="stadium"] ::-webkit-scrollbar-track { background: rgb(255 255 255 / .04); }
+
+/* ---- artwork --------------------------------------------------------------------------- */
+
+/* Page headers: a strip of night-game art. The picture sits over an end-zone
+   hatch, so the strip still reads as the field if the picture is missing. */
+:root[data-theme="stadium"] .page-art {
+  height: 124px; border-color: var(--chalk-dim); border-radius: 10px;
+  background-color: #0a2318; background-size: cover; background-position: 50% 50%;
+  box-shadow: 0 8px 24px rgb(0 0 0 / .35), inset 0 0 0 1px rgb(0 0 0 / .4);
+}
+:root[data-theme="stadium"] .page-art::before { background: linear-gradient(90deg, rgb(3 12 8 / 0) 0%, rgb(3 12 8 / .45) 45%, rgb(3 12 8 / .92) 76%); }
+:root[data-theme="stadium"] .page-art.flip::before { background: linear-gradient(270deg, rgb(3 12 8 / 0) 0%, rgb(3 12 8 / .45) 45%, rgb(3 12 8 / .92) 76%); }
+:root[data-theme="stadium"] .page-art.st-only { display: flex; }
+/* Hash marks along the bottom edge of every strip. */
+:root[data-theme="stadium"] .page-art::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 7px; background: repeating-linear-gradient(90deg, transparent 0 14px, rgb(244 248 242 / .55) 14px 16px); opacity: .6; }
+:root[data-theme="stadium"] .page-art .pa-eyebrow { font-family: var(--display); font-size: 13.5px; letter-spacing: .2em; color: var(--gold); text-shadow: 0 0 8px rgb(var(--gold-rgb) / .5); }
+:root[data-theme="stadium"] .page-art .pa-title { font-family: var(--display); font-size: 36px; font-weight: 800; letter-spacing: .03em; text-transform: uppercase; }
+
+:root[data-theme="stadium"] .pa-b1 { background-image: url("b1.jpg"), linear-gradient(120deg, #123a27, #06140e); }
+:root[data-theme="stadium"] .pa-b2 { background-image: url("b2.jpg"), linear-gradient(120deg, #123a27, #06140e); }
+:root[data-theme="stadium"] .pa-b3 { background-image: url("b3.jpg"), linear-gradient(120deg, #123a27, #06140e); }
+:root[data-theme="stadium"] .pa-b4 { background-image: url("b4.jpg"), linear-gradient(120deg, #123a27, #06140e); }
+:root[data-theme="stadium"] .pa-b5 { background-image: url("b5.jpg"), linear-gradient(120deg, #123a27, #06140e); }
+:root[data-theme="stadium"] .pa-trophy { background-image: url("trophy.jpg"), linear-gradient(120deg, #123a27, #06140e); }
+:root[data-theme="stadium"] .pa-winners { background-image: url("winners.jpg"), linear-gradient(120deg, #123a27, #06140e); }
+:root[data-theme="stadium"] .pa-qb { background-image: url("qb.jpg"), linear-gradient(120deg, #123a27, #06140e); }
+:root[data-theme="stadium"] .pa-board { background-image: url("board.jpg"), linear-gradient(240deg, #123a27, #06140e); }
+:root[data-theme="stadium"] .pa-duds { background-image: url("duds.jpg"), linear-gradient(240deg, #123a27, #06140e); }
+:root[data-theme="stadium"] .pa-grades { background-image: url("grades.jpg"), linear-gradient(240deg, #123a27, #06140e); }
+:root[data-theme="stadium"] .pa-tunnel { background-image: url("tunnel.jpg"), linear-gradient(120deg, #123a27, #06140e); }
+:root[data-theme="stadium"] .pa-scout { background-image: url("scout.jpg"), linear-gradient(120deg, #123a27, #06140e); }
+
+/* Overview banner. */
+:root[data-theme="stadium"] .art-banner { border-color: var(--chalk-dim); background: url("hero.jpg") 0% 40% / cover no-repeat, linear-gradient(120deg, #123a27, #06140e); }
+:root[data-theme="stadium"] .art-banner::before,
+:root[data-theme="stadium"] .art-banner.gloom::before { background: linear-gradient(90deg, rgb(3 12 8 / .1) 0%, rgb(3 12 8 / .55) 42%, rgb(3 12 8 / .93) 70%); }
+:root[data-theme="stadium"] .art-banner.slim::before { background: linear-gradient(180deg, rgb(3 12 8 / .1), rgb(3 12 8 / .78)); }
+:root[data-theme="stadium"] .art-txt .eyebrow { font-family: var(--display); font-size: 13.5px; letter-spacing: .2em; color: var(--gold); }
+:root[data-theme="stadium"] .art-txt h1 { font-family: var(--display); font-size: 40px; font-weight: 800; letter-spacing: .02em; text-transform: uppercase; }
+:root[data-theme="stadium"] .art-txt p { color: var(--text-2); }
+:root[data-theme="stadium"] .art-stats div { border-radius: 5px; background: #070a07; border-color: #2b2a1c; backdrop-filter: none; }
+:root[data-theme="stadium"] .art-stats span { font-family: var(--display); font-size: 12px; letter-spacing: .14em; color: var(--muted); }
+
+@media (max-width: 760px) {
+  :root[data-theme="stadium"] .page-art { height: 96px; }
+  :root[data-theme="stadium"] .page-art .pa-title { font-size: 26px; }
+  :root[data-theme="stadium"] .art-txt h1 { font-size: 30px; }
+}
+@media (prefers-reduced-motion: reduce) { :root[data-theme="stadium"] body { background-attachment: scroll; } }
