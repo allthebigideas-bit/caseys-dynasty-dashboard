@@ -38,3 +38,10 @@ away from the title.
 House style for new pictures: bold hand-painted comic-book illustration, visible brush strokes
 and ink outlines, deep emerald and near-black green, white chalk lines, warm white-gold
 floodlights. Fictional players in plain uniforms: no real teams, logos, people or lettering.
+
+## Exported PNGs
+
+`dossier/poster.js` draws every export in the look the dashboard is in (`LOOKS.stadium`): the
+same pictures (`hero`, `bg`, `b1`-`b5` for the header, `duds` for the footer), a scoreboard
+panel for the title, yard lines on the field. Cards exported as images carry this theme's
+rules and fonts too (`lib/pageshot.js`).

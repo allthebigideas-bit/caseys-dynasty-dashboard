@@ -4,10 +4,41 @@
 
 const BASE_W = 1800;
 const PAD = 56;
-const GOLD = '#f2b632', GOLD2 = '#ffd768', INK = '#1b1030';
-const TEXT = '#fbf6ff', MUTED = '#c4b3e6', FAINT = '#8f7bb6';
-const GOOD = '#5fe39a', BAD = '#ff8a8a';
 const FONT = '"Inter", system-ui, sans-serif';
+const DISPLAY = '"Barlow Condensed", "Arial Narrow", "Inter", system-ui, sans-serif';
+
+// ---- looks ------------------------------------------------------------------------------------------
+// A poster is drawn in the look the dashboard is in: the league's purple and gold, or the
+// stadium night game (theme/stadium). A look is its colours (as "r,g,b" so any opacity can be
+// asked for), its artwork and a few shape choices.
+const LOOKS = {
+  crest: {
+    deep: '20,7,42', panel: '29,13,61', gold: '242,182,50', gold2: '255,215,104', text: '251,246,255', muted: '196,179,230', accent: '157,77,255', sheen: '140,82,255',
+    GOLD: '#f2b632', GOLD2: '#ffd768', GOLD3: '#cf8c17', INK: '#1b1030', TEXT: '#fbf6ff', MUTED: '#c4b3e6', FAINT: '#8f7bb6', GOOD: '#5fe39a', BAD: '#ff8a8a',
+    trim: '#5a1fb8', blank: '#3a1a6e', soft: '#d9c2ff',
+    art: { hero: '../splash/hero.jpg', bg: '../splash/background.jpg', foot: '../splash/background.jpg', banners: [1, 2, 3, 4, 5].map((i) => `../splash/banner-${i}.jpg`) },
+    heroAt: [0.0, 0.12], bannerAt: [0.5, 0.2], footAt: [1, 0.9], bgAlpha: 0.28,
+  },
+  stadium: {
+    deep: '5,19,13', panel: '11,33,24', gold: '255,192,46', gold2: '255,224,138', text: '244,248,242', muted: '165,192,176', accent: '79,195,255', sheen: '244,248,242',
+    GOLD: '#ffc02e', GOLD2: '#ffe08a', GOLD3: '#d99414', INK: '#14120a', TEXT: '#f4f8f2', MUTED: '#a5c0b0', FAINT: '#7c9c8a', GOOD: '#86ecb0', BAD: '#ffa3a3',
+    trim: '#0e5f8c', blank: '#1a4331', soft: '#a3e2ff',
+    art: { hero: '../theme/stadium/hero.jpg', bg: '../theme/stadium/bg.jpg', foot: '../theme/stadium/duds.jpg', banners: [1, 2, 3, 4, 5].map((i) => `../theme/stadium/b${i}.jpg`) },
+    heroAt: [0.0, 0.5], bannerAt: [0.0, 0.42], footAt: [1, 0.62], bgAlpha: 0.4,
+    scoreboard: true, // titles are a scoreboard panel, headings use the condensed face, the field has yard lines
+  },
+};
+let L = LOOKS.crest;
+let GOLD = L.GOLD, GOLD2 = L.GOLD2, INK = L.INK, TEXT = L.TEXT, MUTED = L.MUTED, FAINT = L.FAINT, GOOD = L.GOOD, BAD = L.BAD;
+// The look for the export being drawn: called at the top of every exported draw function.
+function useLook() {
+  L = LOOKS[typeof document !== 'undefined' && document.documentElement.dataset.theme === 'stadium' ? 'stadium' : 'crest'];
+  ({ GOLD, GOLD2, INK, TEXT, MUTED, FAINT, GOOD, BAD } = L);
+  return L;
+}
+export function posterLook() { return useLook() === LOOKS.stadium ? 'stadium' : 'crest'; }
+const deep = (a) => `rgba(${L.deep},${a})`, panel = (a) => `rgba(${L.panel},${a})`, gold = (a) => `rgba(${L.gold},${a})`, gold2 = (a) => `rgba(${L.gold2},${a})`;
+const textA = (a) => `rgba(${L.text},${a})`, mutedA = (a) => `rgba(${L.muted},${a})`, accent = (a) => `rgba(${L.accent},${a})`, sheenA = (a) => `rgba(${L.sheen},${a})`;
 
 const loadImg = (src) => new Promise((res) => {
   const i = new Image();
@@ -26,7 +57,7 @@ async function loadRemote(url) {
   } catch { return null; }
 }
 
-function font(px, weight = 600) { return `${weight} ${px}px ${FONT}`; }
+function font(px, weight = 600) { return L.scoreboard && weight >= 800 ? `${Math.min(weight, 800)} ${Math.round(px * 1.14)}px ${DISPLAY}` : `${weight} ${px}px ${FONT}`; }
 
 function rr(ctx, x, y, w, h, r) {
   ctx.beginPath();
@@ -49,7 +80,7 @@ function cover(ctx, img, x, y, w, h, px = 0.5, py = 0.5, zoom = 1) {
 
 function goldGrad(ctx, y, h) {
   const g = ctx.createLinearGradient(0, y, 0, y + h);
-  g.addColorStop(0, GOLD2); g.addColorStop(0.55, GOLD); g.addColorStop(1, '#cf8c17');
+  g.addColorStop(0, GOLD2); g.addColorStop(0.55, GOLD); g.addColorStop(1, L.GOLD3);
   return g;
 }
 
@@ -59,6 +90,24 @@ function ribbon(ctx, cx, y, text, { size = 40, padX = 46 } = {}) {
   const tw = ctx.measureText(text).width;
   const h = size * 1.7, w = tw + padX * 2, x = cx - w / 2;
   const tail = h * 0.75, drop = h * 0.32;
+  if (L.scoreboard) {
+    // a strip of the scoreboard: black panel, unlit bulbs, amber letters
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 22; ctx.shadowOffsetY = 8;
+    ctx.fillStyle = '#060806'; rr(ctx, x, y + drop / 2, w, h, 8); ctx.fill();
+    ctx.restore();
+    ctx.save(); rr(ctx, x, y + drop / 2, w, h, 8); ctx.clip();
+    ctx.fillStyle = gold(0.1);
+    for (let by = y + drop / 2 + 5; by < y + drop / 2 + h; by += 7) for (let bx = x + 5; bx < x + w; bx += 7) ctx.fillRect(bx, by, 2, 2);
+    ctx.restore();
+    ctx.strokeStyle = gold(0.45); ctx.lineWidth = 2; rr(ctx, x, y + drop / 2, w, h, 8); ctx.stroke();
+    ctx.save();
+    ctx.shadowColor = gold(0.75); ctx.shadowBlur = 16;
+    ctx.fillStyle = GOLD; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(text, cx, y + drop / 2 + h / 2 + 2);
+    ctx.restore();
+    return y + h + drop;
+  }
   // tails
   ctx.fillStyle = '#b97a12';
   for (const side of [-1, 1]) {
@@ -79,7 +128,7 @@ function ribbon(ctx, cx, y, text, { size = 40, padX = 46 } = {}) {
   // band
   ctx.fillStyle = goldGrad(ctx, y, h);
   rr(ctx, x, y, w, h, 6); ctx.fill();
-  ctx.strokeStyle = '#5a1fb8'; ctx.lineWidth = 5;
+  ctx.strokeStyle = L.trim; ctx.lineWidth = 5;
   ctx.beginPath(); ctx.moveTo(x + 4, y + 4); ctx.lineTo(x + w - 4, y + 4); ctx.moveTo(x + 4, y + h - 4); ctx.lineTo(x + w - 4, y + h - 4); ctx.stroke();
   ctx.fillStyle = INK; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText(text, cx, y + h / 2 + 2);
@@ -91,11 +140,11 @@ function initials(s) { return String(s || '?').split(/\s+/).map((w) => w[0]).joi
 function avatar(ctx, img, name, x, y, d) {
   ctx.save();
   ctx.beginPath(); ctx.arc(x + d / 2, y + d / 2, d / 2, 0, Math.PI * 2); ctx.closePath();
-  ctx.fillStyle = '#3a1a6e'; ctx.fill(); ctx.clip();
+  ctx.fillStyle = L.blank; ctx.fill(); ctx.clip();
   if (img) ctx.drawImage(img, x, y, d, d);
   else { ctx.fillStyle = TEXT; ctx.font = font(d * 0.38, 800); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(initials(name), x + d / 2, y + d / 2 + 1); }
   ctx.restore();
-  ctx.strokeStyle = 'rgba(255,215,104,.55)'; ctx.lineWidth = 2;
+  ctx.strokeStyle = gold2(.55); ctx.lineWidth = 2;
   ctx.beginPath(); ctx.arc(x + d / 2, y + d / 2, d / 2, 0, Math.PI * 2); ctx.stroke();
 }
 
@@ -109,9 +158,9 @@ function fitText(ctx, text, maxW) {
 // Award card: small ribbon label, avatar, name, stat.
 function award(ctx, x, y, w, a, img) {
   const h = 128;
-  ctx.fillStyle = a.gloom ? 'rgba(40,12,60,.82)' : 'rgba(30,10,64,.82)';
+  ctx.fillStyle = a.gloom ? panel(.82) : panel(.82);
   rr(ctx, x, y, w, h, 16); ctx.fill();
-  ctx.strokeStyle = a.gloom ? 'rgba(255,138,138,.45)' : 'rgba(255,215,104,.55)'; ctx.lineWidth = 2; rr(ctx, x, y, w, h, 16); ctx.stroke();
+  ctx.strokeStyle = a.gloom ? 'rgba(255,138,138,.45)' : gold2(.55); ctx.lineWidth = 2; rr(ctx, x, y, w, h, 16); ctx.stroke();
   // label tab
   ctx.font = font(15, 800);
   const lab = a.label.toUpperCase();
@@ -132,22 +181,35 @@ function award(ctx, x, y, w, a, img) {
 function drawFrame(ctx, W, H, HEADER, FOOT, spec, art) {
   const { hero, bg, crest } = art;
   // backdrop: deep purple with the wide art faded in at the sides
-  ctx.fillStyle = '#14072a'; ctx.fillRect(0, 0, W, H);
-  ctx.globalAlpha = 0.28; cover(ctx, bg, 0, HEADER - 40, W, H - HEADER - FOOT + 80, 0.5, 0.35); ctx.globalAlpha = 1;
+  ctx.fillStyle = deep(1); ctx.fillRect(0, 0, W, H);
+  ctx.globalAlpha = L.bgAlpha; cover(ctx, bg, 0, HEADER - 40, W, H - HEADER - FOOT + 80, 0.5, 0.35); ctx.globalAlpha = 1;
   const mid = ctx.createLinearGradient(0, 0, W, 0);
-  mid.addColorStop(0, 'rgba(20,7,42,.35)'); mid.addColorStop(0.2, 'rgba(20,7,42,.9)'); mid.addColorStop(0.8, 'rgba(20,7,42,.9)'); mid.addColorStop(1, 'rgba(20,7,42,.35)');
+  mid.addColorStop(0, deep(.35)); mid.addColorStop(0.2, deep(.9)); mid.addColorStop(0.8, deep(.9)); mid.addColorStop(1, deep(.35));
   ctx.fillStyle = mid; ctx.fillRect(0, HEADER - 40, W, H - HEADER - FOOT + 80);
+  if (L.scoreboard) { // chalk yard lines down the field, hash marks between them
+    ctx.fillStyle = textA(0.1);
+    for (let x = 180; x < W; x += 180) ctx.fillRect(x, HEADER - 40, 2, H - HEADER - FOOT + 80);
+    ctx.fillStyle = textA(0.16);
+    for (let x = 36; x < W; x += 36) if (x % 180) { ctx.fillRect(x, HEADER + 2, 2, 12); ctx.fillRect(x, H - FOOT - 14, 2, 12); }
+  }
 
   // header art: the celebrating players
   const banner = spec.banner && art.banners ? art.banners[spec.banner] : null;
-  if (banner) cover(ctx, banner, 0, 0, Math.round(W * 0.7), HEADER, 0.5, 0.2, 1.0);
-  else cover(ctx, hero, 0, 0, W, HEADER, 0.0, 0.12, 1.0);
+  if (banner) cover(ctx, banner, 0, 0, Math.round(W * 0.7), HEADER, L.bannerAt[0], L.bannerAt[1], 1.0);
+  else if (L.scoreboard && hero) { // the whole picture at the left, faded into the field
+    const hw = Math.round(HEADER * hero.width / hero.height);
+    cover(ctx, hero, 0, 0, hw, HEADER, L.heroAt[0], L.heroAt[1], 1.0);
+    const fade = ctx.createLinearGradient(hw - 300, 0, hw, 0);
+    fade.addColorStop(0, deep(0)); fade.addColorStop(1, deep(1));
+    ctx.fillStyle = fade; ctx.fillRect(hw - 300, 0, 302, HEADER);
+  }
+  else cover(ctx, hero, 0, 0, W, HEADER, L.heroAt[0], L.heroAt[1], 1.0);
   const hg = ctx.createLinearGradient(0, 0, W, 0);
-  if (banner) { hg.addColorStop(0, 'rgba(20,7,42,0)'); hg.addColorStop(0.5, 'rgba(20,7,42,.1)'); hg.addColorStop(0.69, 'rgba(20,7,42,.96)'); hg.addColorStop(1, 'rgba(20,7,42,1)'); }
-  else { hg.addColorStop(0, 'rgba(20,7,42,.05)'); hg.addColorStop(0.42, 'rgba(20,7,42,.45)'); hg.addColorStop(0.62, 'rgba(20,7,42,.92)'); hg.addColorStop(1, 'rgba(20,7,42,.98)'); }
+  if (banner) { hg.addColorStop(0, deep(0)); hg.addColorStop(0.5, deep(.1)); hg.addColorStop(0.69, deep(.96)); hg.addColorStop(1, deep(1)); }
+  else { hg.addColorStop(0, deep(.05)); hg.addColorStop(0.42, deep(.45)); hg.addColorStop(0.62, deep(.92)); hg.addColorStop(1, deep(.98)); }
   ctx.fillStyle = hg; ctx.fillRect(0, 0, W, HEADER);
   const hb = ctx.createLinearGradient(0, HEADER - 140, 0, HEADER);
-  hb.addColorStop(0, 'rgba(20,7,42,0)'); hb.addColorStop(1, 'rgba(20,7,42,1)');
+  hb.addColorStop(0, deep(0)); hb.addColorStop(1, deep(1));
   ctx.fillStyle = hb; ctx.fillRect(0, HEADER - 140, W, 140);
 
   // crest + title block on the right
@@ -163,15 +225,15 @@ function drawFrame(ctx, W, H, HEADER, FOOT, spec, art) {
 }
 
 function drawFooter(ctx, W, H, FOOT, spec, art) {
-  const { bg } = art;
+  const bg = art.foot || art.bg;
   // footer: the slumped players, faded up into the page
   const fy = H - FOOT;
-  cover(ctx, bg, 0, fy, W, FOOT, 1, 0.9, 1);
+  cover(ctx, bg, 0, fy, W, FOOT, L.footAt[0], L.footAt[1], 1);
   const fg = ctx.createLinearGradient(0, fy, 0, H);
-  fg.addColorStop(0, 'rgba(20,7,42,1)'); fg.addColorStop(0.3, 'rgba(20,7,42,.35)'); fg.addColorStop(1, 'rgba(20,7,42,.05)');
+  fg.addColorStop(0, deep(1)); fg.addColorStop(0.3, deep(.35)); fg.addColorStop(1, deep(.05));
   ctx.fillStyle = fg; ctx.fillRect(0, fy, W, FOOT);
   const fl = ctx.createLinearGradient(0, 0, W, 0);
-  fl.addColorStop(0, 'rgba(20,7,42,.9)'); fl.addColorStop(0.42, 'rgba(20,7,42,.35)'); fl.addColorStop(1, 'rgba(20,7,42,0)');
+  fl.addColorStop(0, deep(.9)); fl.addColorStop(0.42, deep(.35)); fl.addColorStop(1, deep(0));
   ctx.fillStyle = fl; ctx.fillRect(0, fy, W, FOOT);
   if (spec.footLabel) {
     ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
@@ -183,11 +245,20 @@ function drawFooter(ctx, W, H, FOOT, spec, art) {
 
 }
 
+const artCache = {};
 async function loadArt() {
-  try { await Promise.all([document.fonts.load(font(20, 600)), document.fonts.load(font(20, 800)), document.fonts.load(font(20, 900))]); } catch { /* system font */ }
-  const [hero, bg, crest] = await Promise.all([loadImg('../splash/hero.jpg'), loadImg('../splash/background.jpg'), loadImg(globalThis.CDD_CREST || '../splash/crest.png')]);
-  const banners = Object.fromEntries(await Promise.all([1, 2, 3, 4, 5].map(async (i) => [i, await loadImg(`../splash/banner-${i}.jpg`)])));
-  return { hero, bg, crest, banners };
+  const look = useLook();
+  try { await Promise.all([document.fonts.load(`600 20px ${FONT}`), document.fonts.load(`800 20px ${FONT}`), document.fonts.load(`900 20px ${FONT}`), ...(look.scoreboard ? [document.fonts.load(`800 20px ${DISPLAY}`)] : [])]); } catch { /* system font */ }
+  const key = look === LOOKS.stadium ? 'stadium' : 'crest';
+  if (!artCache[key]) {
+    artCache[key] = (async () => {
+      const [hero, bg, foot] = await Promise.all([loadImg(look.art.hero), loadImg(look.art.bg), loadImg(look.art.foot)]);
+      const banners = Object.fromEntries(await Promise.all(look.art.banners.map(async (src, i) => [i + 1, await loadImg(src)])));
+      return { hero, bg, foot, banners };
+    })();
+  }
+  const crest = await loadImg(globalThis.CDD_CREST || '../splash/crest.png');
+  return { ...(await artCache[key]), crest };
 }
 
 const kfmt = (v) => (Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(Math.abs(v) >= 100000 ? 0 : 1)}k` : String(Math.round(v)));
@@ -195,8 +266,8 @@ const kfmt = (v) => (Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(Math.abs(v) >= 
 // Line chart panel: one line per series, with each team's logo and name at the end.
 // chart = { title, series: [{ name, color, avatar, strong, points: [{ at, v }] }], marks: [{ at, label }] }
 function lineChart(ctx, x, y, w, h, chart, imgs) {
-  ctx.fillStyle = 'rgba(29,13,61,.92)'; rr(ctx, x, y, w, h, 18); ctx.fill();
-  ctx.strokeStyle = 'rgba(242,182,50,.45)'; ctx.lineWidth = 2; rr(ctx, x, y, w, h, 18); ctx.stroke();
+  ctx.fillStyle = panel(.92); rr(ctx, x, y, w, h, 18); ctx.fill();
+  ctx.strokeStyle = gold(.45); ctx.lineWidth = 2; rr(ctx, x, y, w, h, 18); ctx.stroke();
   ctx.fillStyle = GOLD2; ctx.font = font(16, 800); ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
   ctx.fillText((chart.title || '').toUpperCase().split('').join(' '), x + 28, y + 40);
   const L = x + 96, R = x + w - 300, T = y + 70, B = y + h - 56;
@@ -211,7 +282,7 @@ function lineChart(ctx, x, y, w, h, chart, imgs) {
   ctx.font = font(17, 600); ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
   for (let i = 0; i <= 4; i++) {
     const v = lo + (i / 4) * (hi - lo), yy = Y(v);
-    ctx.strokeStyle = 'rgba(196,179,230,.16)'; ctx.lineWidth = 1; ctx.setLineDash([4, 6]);
+    ctx.strokeStyle = mutedA(.16); ctx.lineWidth = 1; ctx.setLineDash([4, 6]);
     ctx.beginPath(); ctx.moveTo(L, yy); ctx.lineTo(R, yy); ctx.stroke(); ctx.setLineDash([]);
     ctx.fillStyle = MUTED; ctx.fillText(kfmt(v), L - 14, yy);
   }
@@ -223,7 +294,7 @@ function lineChart(ctx, x, y, w, h, chart, imgs) {
   months.forEach((m, i) => { if (i % every) return; ctx.fillStyle = MUTED; ctx.fillText(m.getMonth() === 0 ? String(m.getFullYear()) : m.toLocaleDateString(undefined, { month: 'short' }), X(m.getTime()), B + 34); });
   for (const mk of chart.marks || []) {
     if (mk.at < t0 || mk.at > t1) continue;
-    ctx.strokeStyle = 'rgba(242,182,50,.55)'; ctx.setLineDash([6, 6]); ctx.lineWidth = 1.5;
+    ctx.strokeStyle = gold(.55); ctx.setLineDash([6, 6]); ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.moveTo(X(mk.at), T); ctx.lineTo(X(mk.at), B); ctx.stroke(); ctx.setLineDash([]);
     ctx.fillStyle = GOLD2; ctx.font = font(15, 700); ctx.textAlign = 'left'; ctx.fillText(mk.label, X(mk.at) + 8, T + 14);
   }
@@ -298,8 +369,8 @@ export async function drawPoster(spec) {
 
   // table panel
   const tx = PAD, tw = W - PAD * 2;
-  ctx.fillStyle = 'rgba(29,13,61,.92)'; rr(ctx, tx, y, tw, tableH, 18); ctx.fill();
-  ctx.strokeStyle = 'rgba(242,182,50,.45)'; ctx.lineWidth = 2; rr(ctx, tx, y, tw, tableH, 18); ctx.stroke();
+  ctx.fillStyle = panel(.92); rr(ctx, tx, y, tw, tableH, 18); ctx.fill();
+  ctx.strokeStyle = gold(.45); ctx.lineWidth = 2; rr(ctx, tx, y, tw, tableH, 18); ctx.stroke();
 
   // column geometry: widths are weights; name column takes what's left
   const cols = spec.groups.flatMap((g) => g.cols.map((col) => ({ ...col, group: g })));
@@ -314,9 +385,9 @@ export async function drawPoster(spec) {
     const gc = cols.filter((col) => col.group === g);
     if (!g.label) continue;
     const gx = gc[0].x + 6, gw = gc.reduce((s, col) => s + col.width, 0) - 12;
-    ctx.fillStyle = g.hero ? 'rgba(242,182,50,.18)' : 'rgba(157,77,255,.18)';
+    ctx.fillStyle = g.hero ? gold(.18) : accent(.18);
     rr(ctx, gx, gy, gw, 30, 8); ctx.fill();
-    ctx.fillStyle = g.hero ? GOLD2 : '#d9c2ff'; ctx.font = font(14, 800); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = g.hero ? GOLD2 : L.soft; ctx.font = font(14, 800); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(g.label.toUpperCase().split('').join(' '), gx + gw / 2, gy + 15);
   }
   // column header row (label + small sub-label)
@@ -329,12 +400,12 @@ export async function drawPoster(spec) {
     ctx.fillText(col.label, x, hy + 22);
     if (col.sub) { ctx.fillStyle = FAINT; ctx.font = font(13, 600); ctx.fillText(col.sub, x, hy + 42); }
   }
-  ctx.strokeStyle = 'rgba(242,182,50,.5)'; ctx.lineWidth = 2;
+  ctx.strokeStyle = gold(.5); ctx.lineWidth = 2;
   ctx.beginPath(); ctx.moveTo(tx + 18, y + HEAD1 + HEAD2 + 4); ctx.lineTo(tx + tw - 18, y + HEAD1 + HEAD2 + 4); ctx.stroke();
 
   // highlight the hero columns
   for (const col of cols.filter((x) => x.hero)) {
-    ctx.fillStyle = 'rgba(242,182,50,.07)';
+    ctx.fillStyle = gold(.07);
     ctx.fillRect(col.x + 4, y + HEAD1 + 6, col.width - 8, HEAD2 + spec.rows.length * ROW);
   }
 
@@ -342,11 +413,11 @@ export async function drawPoster(spec) {
   let ry = y + HEAD1 + HEAD2 + 8;
   spec.rows.forEach((r, i) => {
     if (r.total) {
-      ctx.fillStyle = 'rgba(242,182,50,.08)'; ctx.fillRect(tx + 18, ry, tw - 36, ROW);
-      ctx.strokeStyle = 'rgba(242,182,50,.7)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(tx + 18, ry); ctx.lineTo(tx + tw - 18, ry); ctx.stroke();
+      ctx.fillStyle = gold(.08); ctx.fillRect(tx + 18, ry, tw - 36, ROW);
+      ctx.strokeStyle = gold(.7); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(tx + 18, ry); ctx.lineTo(tx + tw - 18, ry); ctx.stroke();
     } else if (i % 2 === 1) { ctx.fillStyle = 'rgba(255,255,255,.035)'; ctx.fillRect(tx + 18, ry, tw - 36, ROW); }
     if (r.isMe) {
-      ctx.fillStyle = 'rgba(242,182,50,.10)'; ctx.fillRect(tx + 18, ry, tw - 36, ROW);
+      ctx.fillStyle = gold(.10); ctx.fillRect(tx + 18, ry, tw - 36, ROW);
       ctx.fillStyle = GOLD; ctx.fillRect(tx + 18, ry + 6, 5, ROW - 12);
     }
     for (const col of cols) {
@@ -361,7 +432,7 @@ export async function drawPoster(spec) {
       if (col.key === '#') {
         const rank = r.rank ?? i + 1, d = 40, bx = col.x + col.width / 2 - d / 2;
         ctx.beginPath(); ctx.arc(bx + d / 2, mid, d / 2, 0, Math.PI * 2);
-        ctx.fillStyle = rank <= 3 ? goldGrad(ctx, mid - d / 2, d) : 'rgba(157,77,255,.25)'; ctx.fill();
+        ctx.fillStyle = rank <= 3 ? goldGrad(ctx, mid - d / 2, d) : accent(.25); ctx.fill();
         ctx.fillStyle = rank <= 3 ? INK : TEXT; ctx.font = font(18, 900); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillText(String(rank), bx + d / 2, mid + 1);
         continue;
@@ -385,9 +456,9 @@ export async function drawPoster(spec) {
           rr(ctx, bx, by, bw, bh, 5); ctx.fill();
         }
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillStyle = cell.proj ? 'rgba(251,246,255,.55)' : '#fff'; ctx.font = font(cell.proj ? 15 : 18, 800);
+        ctx.fillStyle = cell.proj ? textA(.55) : '#fff'; ctx.font = font(cell.proj ? 15 : 18, 800);
         ctx.fillText(cell.wl || '·', bx + bw / 2, cell.proj && cell.p != null ? mid - 8 : mid + 1);
-        if (cell.proj && cell.p != null) { ctx.fillStyle = 'rgba(251,246,255,.6)'; ctx.font = font(12, 700); ctx.fillText(String(cell.p), bx + bw / 2, mid + 12); }
+        if (cell.proj && cell.p != null) { ctx.fillStyle = textA(.6); ctx.font = font(12, 700); ctx.fillText(String(cell.p), bx + bw / 2, mid + 12); }
         continue;
       }
       if (cell.bar != null) {
@@ -487,17 +558,17 @@ export async function drawMockDraft(spec) {
     band.forEach((round, ri) => {
       const x = PAD + ri * (colW + GAP_X);
       // column panel
-      ctx.fillStyle = 'rgba(29,13,61,.9)'; rr(ctx, x, y, colW, bh, 18); ctx.fill();
-      ctx.strokeStyle = 'rgba(242,182,50,.4)'; ctx.lineWidth = 2; rr(ctx, x, y, colW, bh, 18); ctx.stroke();
+      ctx.fillStyle = panel(.9); rr(ctx, x, y, colW, bh, 18); ctx.fill();
+      ctx.strokeStyle = gold(.4); ctx.lineWidth = 2; rr(ctx, x, y, colW, bh, 18); ctx.stroke();
       // round header
       ctx.fillStyle = goldGrad(ctx, y, RHEAD - 14); rr(ctx, x + 14, y + 14, colW - 28, RHEAD - 24, 12); ctx.fill();
       ctx.fillStyle = INK; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = font(28, 900);
       ctx.fillText(round.label.toUpperCase().split('').join(' '), x + colW / 2, y + 14 + (RHEAD - 24) / 2 + 1);
       round.picks.forEach((pk, i) => {
         const cy = y + RHEAD + 4 + i * (CARD + GAP_Y), cx2 = x + 14, cw = colW - 28;
-        ctx.fillStyle = pk.isMe ? 'rgba(242,182,50,.16)' : 'rgba(255,255,255,.045)';
+        ctx.fillStyle = pk.isMe ? gold(.16) : 'rgba(255,255,255,.045)';
         rr(ctx, cx2, cy, cw, CARD, 14); ctx.fill();
-        ctx.strokeStyle = pk.isMe ? GOLD : 'rgba(196,179,230,.18)'; ctx.lineWidth = pk.isMe ? 3 : 1.5;
+        ctx.strokeStyle = pk.isMe ? GOLD : mutedA(.18); ctx.lineWidth = pk.isMe ? 3 : 1.5;
         rr(ctx, cx2, cy, cw, CARD, 14); ctx.stroke();
         // pick number
         ctx.fillStyle = pk.isMe ? GOLD2 : TEXT; ctx.font = font(34, 900); ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
@@ -530,8 +601,8 @@ export async function drawMockDraft(spec) {
           ctx.font = font(16, 800);
           whyW = ctx.measureText(pk.why).width + 20;
           const wx = cx2 + cw - 16 - whyW, wy = cy + CARD - 44;
-          ctx.fillStyle = 'rgba(242,182,50,.16)'; rr(ctx, wx, wy, whyW, 28, 14); ctx.fill();
-          ctx.strokeStyle = 'rgba(242,182,50,.55)'; ctx.lineWidth = 1.5; rr(ctx, wx, wy, whyW, 28, 14); ctx.stroke();
+          ctx.fillStyle = gold(.16); rr(ctx, wx, wy, whyW, 28, 14); ctx.fill();
+          ctx.strokeStyle = gold(.55); ctx.lineWidth = 1.5; rr(ctx, wx, wy, whyW, 28, 14); ctx.stroke();
           ctx.fillStyle = GOLD2; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
           ctx.fillText(pk.why, wx + whyW / 2, wy + 15);
           whyW += 12;
@@ -611,8 +682,8 @@ export async function drawLedger(spec) {
   // team badge on the header art
   if (spec.team) {
     const bx = PAD, by = HEADER - 120;
-    ctx.fillStyle = 'rgba(20,7,42,.82)'; rr(ctx, bx, by, 520, 92, 46); ctx.fill();
-    ctx.strokeStyle = 'rgba(242,182,50,.7)'; ctx.lineWidth = 2; rr(ctx, bx, by, 520, 92, 46); ctx.stroke();
+    ctx.fillStyle = deep(.82); rr(ctx, bx, by, 520, 92, 46); ctx.fill();
+    ctx.strokeStyle = gold(.7); ctx.lineWidth = 2; rr(ctx, bx, by, 520, 92, 46); ctx.stroke();
     avatar(ctx, teamImg, spec.team.name, bx + 14, by + 12, 68);
     ctx.fillStyle = TEXT; ctx.font = font(34, 900); ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     ctx.fillText(fitText(ctx, spec.team.name, 400), bx + 98, by + 46);
@@ -624,8 +695,8 @@ export async function drawLedger(spec) {
   spec.bridge.forEach((b, i) => {
     const x = PAD + i * (bw + gap);
     const edge = i === 0 || i === n - 1;
-    ctx.fillStyle = edge ? 'rgba(242,182,50,.14)' : 'rgba(29,13,61,.92)'; rr(ctx, x, y, bw, bh, 16); ctx.fill();
-    ctx.strokeStyle = edge ? 'rgba(242,182,50,.8)' : 'rgba(196,179,230,.3)'; ctx.lineWidth = 2; rr(ctx, x, y, bw, bh, 16); ctx.stroke();
+    ctx.fillStyle = edge ? gold(.14) : panel(.92); rr(ctx, x, y, bw, bh, 16); ctx.fill();
+    ctx.strokeStyle = edge ? gold(.8) : mutedA(.3); ctx.lineWidth = 2; rr(ctx, x, y, bw, bh, 16); ctx.stroke();
     ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = edge ? GOLD2 : MUTED; ctx.font = font(16, 800);
     ctx.fillText(b.label.toUpperCase(), x + bw / 2, y + 36);
@@ -642,8 +713,8 @@ export async function drawLedger(spec) {
 
   // sections
   for (const { s, split, per, h } of layout) {
-    ctx.fillStyle = 'rgba(29,13,61,.92)'; rr(ctx, PAD, y, W - PAD * 2, h, 18); ctx.fill();
-    ctx.strokeStyle = 'rgba(242,182,50,.45)'; ctx.lineWidth = 2; rr(ctx, PAD, y, W - PAD * 2, h, 18); ctx.stroke();
+    ctx.fillStyle = panel(.92); rr(ctx, PAD, y, W - PAD * 2, h, 18); ctx.fill();
+    ctx.strokeStyle = gold(.45); ctx.lineWidth = 2; rr(ctx, PAD, y, W - PAD * 2, h, 18); ctx.stroke();
     // title tab
     ctx.font = font(22, 900);
     const tw = ctx.measureText(s.title.toUpperCase()).width + 60;
@@ -662,7 +733,7 @@ export async function drawLedger(spec) {
       const ty = y + SHEAD;
       ctx.font = font(15, 800); ctx.fillStyle = FAINT; ctx.textBaseline = 'middle';
       s.cols.forEach((col, j) => { const g = geo[j]; ctx.textAlign = g.align; ctx.fillText(col.label.toUpperCase(), g.align === 'right' ? g.x + g.w - 8 : g.x + 8, ty + CHEAD / 2); });
-      ctx.strokeStyle = 'rgba(196,179,230,.25)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(cx0, ty + CHEAD); ctx.lineTo(cx0 + colW, ty + CHEAD); ctx.stroke();
+      ctx.strokeStyle = mutedA(.25); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(cx0, ty + CHEAD); ctx.lineTo(cx0 + colW, ty + CHEAD); ctx.stroke();
       const rows = s.rows.slice(part * per, (part + 1) * per);
       rows.forEach((r, i) => {
         const ry = ty + CHEAD + i * ROWH;
@@ -681,7 +752,7 @@ export async function drawLedger(spec) {
     }
     let fy = y + SHEAD + CHEAD + per * ROWH + 8;
     for (const f of s.foot || []) {
-      ctx.strokeStyle = 'rgba(242,182,50,.35)'; ctx.beginPath(); ctx.moveTo(innerX, fy); ctx.lineTo(innerX + innerW, fy); ctx.stroke();
+      ctx.strokeStyle = gold(.35); ctx.beginPath(); ctx.moveTo(innerX, fy); ctx.lineTo(innerX + innerW, fy); ctx.stroke();
       ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.fillStyle = f.bold ? GOLD2 : MUTED; ctx.font = font(17, f.bold ? 800 : 600);
       ctx.fillText(f.label, innerX + 8, fy + FOOTH / 2);
       ctx.textAlign = 'right'; ctx.fillStyle = f.color || TEXT; ctx.font = font(19, 800);
@@ -724,12 +795,12 @@ export async function drawCardPoster(spec) {
   // the card: a glass panel with a gold hairline and a gold cap
   ctx.save();
   ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = 40; ctx.shadowOffsetY = 14;
-  ctx.fillStyle = 'rgba(24,9,52,.93)'; rr(ctx, PAD, panelY, W - 2 * PAD, panelH, 26); ctx.fill();
+  ctx.fillStyle = panel(.93); rr(ctx, PAD, panelY, W - 2 * PAD, panelH, 26); ctx.fill();
   ctx.restore();
   const sheen = ctx.createLinearGradient(0, panelY, 0, panelY + 260);
-  sheen.addColorStop(0, 'rgba(140,82,255,.20)'); sheen.addColorStop(1, 'rgba(140,82,255,0)');
+  sheen.addColorStop(0, sheenA(.20)); sheen.addColorStop(1, sheenA(0));
   ctx.fillStyle = sheen; rr(ctx, PAD, panelY, W - 2 * PAD, panelH, 26); ctx.fill();
-  ctx.strokeStyle = 'rgba(255,215,104,.55)'; ctx.lineWidth = 2; rr(ctx, PAD, panelY, W - 2 * PAD, panelH, 26); ctx.stroke();
+  ctx.strokeStyle = gold2(.55); ctx.lineWidth = 2; rr(ctx, PAD, panelY, W - 2 * PAD, panelH, 26); ctx.stroke();
   ctx.fillStyle = goldGrad(ctx, panelY - 3, 6); rr(ctx, PAD + 60, panelY - 3, 220, 6, 3); ctx.fill();
   ctx.drawImage(spec.body, PAD + IN, panelY + IN, bw, bh);
   drawFooter(ctx, W, H, FOOT, spec, art);

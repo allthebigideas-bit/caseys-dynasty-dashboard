@@ -4535,11 +4535,16 @@ function viewMarket() {
 
 
 // ---- PNG posters ------------------------------------------------------------------------------
-const POSTER = { good: '#5fe39a', bad: '#ff8a8a', muted: '#8f7bb6' };
+// Text colours handed to the PNG posters: quiet tones follow the look the poster is drawn in.
+const POSTER = {
+  good: '#5fe39a', bad: '#ff8a8a',
+  get muted() { return document.documentElement.dataset.theme === 'stadium' ? '#7c9c8a' : '#8f7bb6'; },
+  get soft() { return document.documentElement.dataset.theme === 'stadium' ? '#a5c0b0' : '#c4b3e6'; },
+};
 const avatarUrl = (t) => (t && (t.logo || (t.avatar ? `https://sleepercdn.com/avatars/thumbs/${t.avatar}` : ''))) || '';
 const sgn = (v, f) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${f(Math.abs(v))}`;
-const netC = (v, has = true) => (!has ? { text: '—', color: POSTER.muted } : { text: sgn(v, k), color: v > 250 ? POSTER.good : v < -250 ? POSTER.bad : '#c4b3e6' });
-const ptsC = (v, has = true) => (!has ? { text: '—', color: POSTER.muted } : { text: sgn(Math.round(v), (x) => String(x)), color: v > 10 ? POSTER.good : v < -10 ? POSTER.bad : '#c4b3e6' });
+const netC = (v, has = true) => (!has ? { text: '—', color: POSTER.muted } : { text: sgn(v, k), color: v > 250 ? POSTER.good : v < -250 ? POSTER.bad : POSTER.soft });
+const ptsC = (v, has = true) => (!has ? { text: '—', color: POSTER.muted } : { text: sgn(Math.round(v), (x) => String(x)), color: v > 10 ? POSTER.good : v < -10 ? POSTER.bad : POSTER.soft });
 const leagueName = () => (S.raw && S.raw.league && S.raw.league.name) || "Casey's Dynasty League";
 const srcTag = () => (S.bookRaw && S.bookRaw.ktcAlts ? ` · KTC ${KTC_SOURCES[S.cfg.ktcSource] || KTC_SOURCES.crowd}` : '');
 const fileStamp = () => `${(S.model && S.model.league.season) || ''}-wk${(S.model && S.model.league.week) || ''}`;
@@ -4669,10 +4674,10 @@ function seasonPoster() {
       const avgSeed = t.seedOdds ? t.seedOdds.reduce((s2, p0, j) => s2 + p0 * (j + 1), 0) : null;
       const cells = {
         rec: { text: `${t.w}-${t.l}${t.t ? '-' + t.t : ''}`, bold: true, sub: sk || ' ', subColor: sk.startsWith('W') ? POSTER.good : sk.startsWith('L') ? POSTER.bad : POSTER.muted },
-        pf: { text: String(Math.round(t.pf)) }, pa: { text: String(Math.round(t.pa || 0)), color: '#c4b3e6' },
-        maxpf: { text: t.maxPf ? String(Math.round(t.maxPf)) : '—', color: '#c4b3e6' },
-        eff: { text: t.eff != null ? pct(t.eff) : '—', color: '#c4b3e6' },
-        ap: { text: t.allPlay ? `${t.allPlay.w}-${t.allPlay.l}` : '—', color: '#c4b3e6' },
+        pf: { text: String(Math.round(t.pf)) }, pa: { text: String(Math.round(t.pa || 0)), color: POSTER.soft },
+        maxpf: { text: t.maxPf ? String(Math.round(t.maxPf)) : '—', color: POSTER.soft },
+        eff: { text: t.eff != null ? pct(t.eff) : '—', color: POSTER.soft },
+        ap: { text: t.allPlay ? `${t.allPlay.w}-${t.allPlay.l}` : '—', color: POSTER.soft },
         best: { text: t.bestNow ? t.bestNow.toFixed(1) : '—', sub: t.strengthRank ? ordinal(t.strengthRank) : '' },
         sos: { text: t.sosRank ? ordinal(t.sosRank) : '—', sub: `${left} left` },
         proj: { text: `${projW.toFixed(1)}-${(games + left - projW).toFixed(1)}`, bold: true },
@@ -4754,7 +4759,7 @@ function valueTimePoster() {
   const startName = from === 'startup' ? 'Startup draft' : from === 'season' ? 'Season start' : 'Rookie draft';
   const dY = (ts) => new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
   const sg = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${k(Math.abs(v))}`;
-  const tone = (v) => (v > 250 ? '#5fe39a' : v < -250 ? '#ff8a8a' : '#c4b3e6');
+  const tone = (v) => (v > 250 ? '#5fe39a' : v < -250 ? '#ff8a8a' : POSTER.soft);
   const R = (t) => V.rows[t.rid];
   const sk = ['start', 'trades', 'draft', 'added', 'lost', 'residual', 'end', 'change'].includes(ui.sort) && (ui.sort !== 'draft' || from !== 'draft') ? ui.sort : 'end';
   const rows = [...shown].sort((a, b) => (sk === 'lost' ? R(a)[sk] - R(b)[sk] : R(b)[sk] - R(a)[sk]));
@@ -4799,11 +4804,11 @@ function valueTimePoster() {
         name: t.name, sub: t.teamName && t.teamName.toLowerCase() !== t.name.toLowerCase() ? t.teamName : '', avatar: avatarUrl(t), isMe: t.isMe,
         cells: {
           start: { text: k(r.start), color: '#e9dcff' },
-          trades: { text: r.tradeCount ? sg(r.trades) : '—', color: r.tradeCount ? tone(r.trades) : '#8f7bb6' },
-          draft: { text: r.draftCount ? sg(r.draft) : '—', color: r.draftCount ? tone(r.draft) : '#8f7bb6' },
-          newPicks: { text: r.newPickCount ? sg(r.newPicks) : '—', color: r.newPickCount ? tone(r.newPicks) : '#8f7bb6' },
-          added: { text: r.added ? `+${k(r.added)}` : '0', color: r.added ? '#5fe39a' : '#8f7bb6' },
-          lost: { text: r.lost ? `−${k(r.lost)}` : '0', color: r.lost ? '#ff8a8a' : '#8f7bb6' },
+          trades: { text: r.tradeCount ? sg(r.trades) : '—', color: r.tradeCount ? tone(r.trades) : POSTER.muted },
+          draft: { text: r.draftCount ? sg(r.draft) : '—', color: r.draftCount ? tone(r.draft) : POSTER.muted },
+          newPicks: { text: r.newPickCount ? sg(r.newPicks) : '—', color: r.newPickCount ? tone(r.newPicks) : POSTER.muted },
+          added: { text: r.added ? `+${k(r.added)}` : '0', color: r.added ? '#5fe39a' : POSTER.muted },
+          lost: { text: r.lost ? `−${k(r.lost)}` : '0', color: r.lost ? '#ff8a8a' : POSTER.muted },
           residual: { text: sg(r.residual), color: tone(r.residual) },
           end: { text: k(r.end), bold: true },
           change: { text: `${sg(r.change)}${r.start ? ` (${r.change >= 0 ? '+' : ''}${Math.round((r.change / r.start) * 100)}%)` : ''}`, color: tone(r.change), bold: true },
@@ -4846,7 +4851,7 @@ function ledgerPoster(rid) {
   const startName = from === 'startup' ? 'Startup draft' : from === 'season' ? 'Season start' : 'Rookie draft';
   const dY = (ts) => new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
   const sg = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${k(Math.abs(v))}`;
-  const GOOD = '#5fe39a', BAD = '#ff8a8a', MUT = '#c4b3e6', FNT = '#8f7bb6';
+  const GOOD = '#5fe39a', BAD = '#ff8a8a', MUT = POSTER.soft, FNT = POSTER.muted;
   const tone = (v) => (v > 250 ? GOOD : v < -250 ? BAD : MUT);
   const nm = (key) => {
     if (key.startsWith('p:')) { const p = P(key.slice(2)); return `${p.name}${p.pos ? ` (${p.pos})` : ''}`; }
@@ -4911,7 +4916,7 @@ function ledgerPoster(rid) {
     chart: {
       title: `${t.name}: value week by week, with the league average`,
       series: [
-        { name: 'League avg', color: '#8f7bb6', faint: true, points: V.series[rid].map((p, i) => ({ at: p.at, v: m.teams.reduce((a, tt) => a + ((V.series[tt.rid][i] || {}).v || 0), 0) / m.teams.length })) },
+        { name: 'League avg', color: POSTER.muted, faint: true, points: V.series[rid].map((p, i) => ({ at: p.at, v: m.teams.reduce((a, tt) => a + ((V.series[tt.rid][i] || {}).v || 0), 0) / m.teams.length })) },
         { name: t.name, color: '#f2b632', avatar: avatarUrl(t), strong: true, points: V.series[rid] },
       ],
       marks: fromSeason ? [{ at: W3.draft.start, label: `${new Date(W3.draft.start).getFullYear()} rookie draft` }] : [],
