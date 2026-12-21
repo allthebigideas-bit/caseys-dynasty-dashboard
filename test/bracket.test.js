@@ -72,69 +72,53 @@ test('seeds from results: wins, then points for', () => {
   assert.deepEqual(seedsFromMatchups({ 1: wkA }, 1, 3), [3, 1, 2]);
 });
 
-import { playBracket } from '../lib/bracket.js';
+import { playBracket, playoffResults } from '../lib/bracket.js';
 
-// Six teams, roster ids equal to seeds. Round one played: 6 beat 3, 4 beat 5. Re-seeded semis: 1 v 6, 2 v 4.
-const sleeper = (extra = {}) => [
-  { r: 1, m: 1, t1: 3, t2: 6, w: 6, l: 3 }, { r: 1, m: 2, t1: 4, t2: 5, w: 4, l: 5 },
-  { r: 2, m: 3, t1: 1, t2: 6, w: null, l: null, ...extra }, { r: 2, m: 4, t1: 2, t2: 4, w: null, l: null },
-  { r: 2, m: 5, t1: 3, t2: 5, t1_from: { l: 1 }, t2_from: { l: 2 }, p: 5 },
-  { r: 3, m: 6, t1: null, t2: null, t1_from: { w: 3 }, t2_from: { w: 4 }, p: 1 },
-  { r: 3, m: 7, t1: null, t2: null, t1_from: { l: 3 }, t2_from: { l: 4 }, p: 3 },
-];
-const seedOf = { 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6 };
+// Six teams, roster ids equal to seeds, re-seeding league.
+const six = [1, 2, 3, 4, 5, 6];
 
-test('finished games keep their real winner and losers are out', () => {
-  const b = playBracket(sleeper(), () => 0.5, { seedOf });
-  assert.equal(b.real, true);
+test('before any game is decided the real bracket matches the projection', () => {
+  const b = playBracket(six, () => 0.5, { reseed: true });
+  assert.equal(b.round, 1);
+  assert.deepEqual(b.rounds[0].map((g) => [Object.keys(g.a), Object.keys(g.b)]), [[['1'], []], [['4'], ['5']], [['2'], []], [['3'], ['6']]]);
+  assert.ok(Math.abs(b.odds[1].champ - 0.25) < 0.04 && Math.abs(b.odds[6].champ - 0.125) < 0.04);
+  assert.ok(b.rounds.flat().every((g) => g.w == null && !g.live));
+});
+
+test('a wild-card game being played uses its live win chance, and re-seeding follows it', () => {
+  // The 6 seed is a heavy favourite over the 3 seed right now.
+  const b = playBracket(six, () => 0.5, { reseed: true, live: { 6: { win: 0.9, opp: 3 }, 3: { win: 0.1, opp: 6 } } });
+  assert.ok(Math.abs(b.odds[6].reach[1] - 0.9) < 0.03, 'he reaches the semifinal 90% of the time');
+  assert.equal(b.rounds[0].find((g) => g.b[6]).live, true);
+  // Re-seeded: when the 6 seed advances he draws the 1 seed.
+  assert.ok(b.rounds[1][0].b[6] > 0.85 && b.rounds[1][0].a[1] === 1);
+});
+
+test('finished games keep their real winner; losers are out', () => {
+  const results = { '3|6': 6, '4|5': 4 };
+  const b = playBracket(six, () => 0.5, { reseed: true, results });
   assert.equal(b.round, 2);
-  assert.equal(b.rounds.length, 3);
-  assert.equal(b.odds[3].champ, 0); assert.equal(b.odds[3].out, true); assert.equal(b.odds[5].out, true);
-  assert.equal(b.odds[6].reach[1], 1, 'the 6 seed is in the semifinal, for certain');
-  assert.equal(b.odds[1].reach[0], 1, 'a bye counts as being in round one');
-  assert.equal(b.rounds[0].filter((g) => g.bye).length, 2);
-  assert.equal(b.rounds[0].find((g) => g.m === 1).w, 6);
-  // Coin flips from here: each of the four left wins it a quarter of the time.
-  for (const rid of [1, 2, 4, 6]) assert.ok(Math.abs(b.odds[rid].champ - 0.25) < 0.04, `seed ${rid}`);
-  assert.ok(Math.abs(Object.values(b.odds).reduce((s, o) => s + o.champ, 0) - 1) < 1e-9);
-  // The place games never enter it.
-  assert.ok(!b.rounds.flat().some((g) => g.m === 5 || g.m === 7));
+  assert.equal(b.rounds[0].find((g) => g.b[6]).w, 6);
+  assert.equal(b.odds[3].out, true); assert.equal(b.odds[3].champ, 0); assert.equal(b.odds[6].out, false);
+  assert.deepEqual([Object.keys(b.rounds[1][0].a), Object.keys(b.rounds[1][0].b)], [['1'], ['6']]);
+  assert.deepEqual([Object.keys(b.rounds[1][1].a), Object.keys(b.rounds[1][1].b)], [['2'], ['4']]);
+  for (const rid of [1, 2, 4, 6]) assert.ok(Math.abs(b.odds[rid].champ - 0.25) < 0.04);
+  // Places: the two wild-card losers play off for 5th; the semifinalists average 2.5.
+  assert.ok(Math.abs(b.places[3] - 5.5) < 0.1 && Math.abs(b.places[5] - 5.5) < 0.1 && Math.abs(b.places[1] - 2.5) < 0.15);
 });
 
-test('a game being played uses its live win chance', () => {
-  const b = playBracket(sleeper(), () => 0.5, { seedOf, live: { 6: { win: 0.9, opp: 1 }, 1: { win: 0.1, opp: 6 } } });
-  assert.ok(Math.abs(b.odds[6].reach[2] - 0.9) < 0.03, 'the 6 seed reaches the final 90% of the time');
-  assert.ok(Math.abs(b.odds[6].champ - 0.45) < 0.04);
-  assert.equal(b.rounds[1].find((g) => g.m === 3).live, true);
-  assert.equal(b.rounds[1].find((g) => g.m === 4).live, false);
+test('with everything decided the places are exact', () => {
+  const results = { '3|6': 6, '4|5': 4, '1|6': 6, '2|4': 2, '2|6': 2, '1|4': 1, '3|5': 5 };
+  const b = playBracket(six, () => 0.5, { reseed: true, results });
+  assert.deepEqual(b.places, { 1: 3, 2: 1, 3: 6, 4: 4, 5: 5, 6: 2 });
+  assert.equal(b.odds[2].champ, 1);
 });
 
-test('a result Sleeper has recorded beats the live number', () => {
-  const b = playBracket(sleeper({ w: 6, l: 1 }), () => 0.5, { seedOf, live: { 1: { win: 0.99, opp: 6 } } });
-  assert.equal(b.odds[6].reach[2], 1); assert.equal(b.odds[1].out, true); assert.equal(b.round, 3);
-});
-
-test('no published bracket: nothing to follow', () => {
-  assert.equal(playBracket([], () => 0.5), null);
-  assert.equal(playBracket([{ r: 1, m: 1, t1: null, t2: null }], () => 0.5), null);
-});
-
-import { playoffPlaces } from '../lib/bracket.js';
-
-test('expected playoff places follow results, place games and live odds', () => {
-  // Round one played (6 beat 3, 4 beat 5); semis 1 v 6 and 2 v 4 open; 5th-place game 3 v 5 open.
-  const even = playoffPlaces(sleeper(), () => 0.5);
-  assert.ok(Math.abs(even[1] - 2.5) < 0.15 && Math.abs(even[6] - 2.5) < 0.15, 'semifinalists average 2.5');
-  assert.ok(Math.abs(even[3] - 5.5) < 0.15 && Math.abs(even[5] - 5.5) < 0.15, 'round-one losers play for 5th');
-  // The 6 seed is a heavy live favourite: he is now expected to finish ahead of the 1 seed.
-  const live = playoffPlaces(sleeper(), () => 0.5, { live: { 6: { win: 0.95, opp: 1 }, 1: { win: 0.05, opp: 6 } } });
-  assert.ok(live[6] < 2 && live[1] > 3);
-  // Everything decided: exact places.
-  const done = playoffPlaces([
-    { r: 1, m: 1, t1: 3, t2: 6, w: 6, l: 3 }, { r: 1, m: 2, t1: 4, t2: 5, w: 4, l: 5 },
-    { r: 2, m: 3, t1: 1, t2: 6, w: 6, l: 1 }, { r: 2, m: 4, t1: 2, t2: 4, w: 2, l: 4 }, { r: 2, m: 5, t1: 3, t2: 5, w: 5, l: 3, p: 5 },
-    { r: 3, m: 6, t1: 6, t2: 2, w: 2, l: 6, p: 1 }, { r: 3, m: 7, t1: 1, t2: 4, w: 1, l: 4, p: 3 },
-  ], () => 0.5);
-  assert.deepEqual(done, { 1: 3, 2: 1, 3: 6, 4: 4, 5: 5, 6: 2 });
-  assert.equal(playoffPlaces([], () => 0.5), null);
+test('results come from Sleeper\'s brackets and from finished playoff weeks', () => {
+  const r = playoffResults({
+    winners: [{ r: 1, m: 1, t1: 3, t2: 6, w: 6, l: 3 }, { r: 2, m: 3, t1: 1, t2: null, w: null }],
+    matchups: { 15: [{ roster_id: 4, matchup_id: 1, points: 120 }, { roster_id: 5, matchup_id: 1, points: 99 }, { roster_id: 1, matchup_id: null, points: 130 }], 16: [{ roster_id: 1, matchup_id: 1, points: 50 }, { roster_id: 6, matchup_id: 1, points: 10 }] },
+    settings: { playoff_week_start: 15 }, week: 16,
+  });
+  assert.deepEqual(r, { '3|6': 6, '4|5': 4 }, 'week 16 is still being played, so its scores decide nothing');
 });
