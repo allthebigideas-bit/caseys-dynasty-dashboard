@@ -16,7 +16,7 @@ const study = {
 const h = { esc: (s) => String(s), posTag: (p) => `<i>${p}</i>`, pngBtn: () => '<button>PNG</button>' };
 
 test('every Draft lab tab renders', () => {
-  for (const tab of ['average', 'totals', 'rounds', 'hits', 'patterns', 'model', 'board', 'nonsense']) {
+  for (const tab of ['average', 'totals', 'rounds', 'hits', 'patterns', 'model', 'board', 'report', 'nonsense']) {
     const html = draftLabHtml(study, { tab, cls: null }, h);
     assert.ok(html.includes('Draft lab') && !html.includes('undefined') && !html.includes('NaN'), tab);
   }
@@ -39,4 +39,21 @@ test('ten-year totals count every pick once across star, hit, miss and too early
   assert.ok(html.includes('<b>2 <small>2%</small></b><span>stars'));
   assert.ok(html.includes('<b>46 <small>48%</small></b><span>misses'));
   assert.ok(html.includes('<b>46 <small>48%</small></b><span>too early'));
+});
+
+test('the report leads with the newest class, ranked by the model, then explains itself', () => {
+  const html = draftLabHtml(study, { tab: 'report', cls: null }, h);
+  const at = (s) => html.indexOf(s);
+  assert.ok(at('2024 rookie draft board') > 0, 'lead page is the newest class');
+  const order = ['2024 rookie draft board', 'Why each player is ranked where he is', 'How the model ranks a class', 'The patterns the model leans on', 'What a rookie pick has been worth', 'Ten years of rookie drafts', 'Five rules for draft night'];
+  assert.deepEqual([...order].sort((a, b) => at(a) - at(b)), order, 'ranking first, then backwards to the evidence');
+  assert.ok(order.every((s) => at(s) > 0));
+  assert.ok(html.includes('data-action="labPrint"'));
+  assert.ok(html.includes('art-banner') && html.includes('page-art'), 'each section wears the theme artwork');
+  assert.ok(!html.includes('undefined') && !html.includes('NaN'));
+});
+
+test('the report says plainly when the model has not beaten the room', () => {
+  const weak = { ...study, backtest: { ...study.backtest, edge: -0.02, lo: -0.1, hi: 0.05, realEdge: -0.03 } };
+  assert.ok(draftLabHtml(weak, { tab: 'report' }, h).includes('has not beaten the room'));
 });

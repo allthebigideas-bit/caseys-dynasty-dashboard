@@ -3160,7 +3160,7 @@ function viewDraftLab(tab) {
   const due = (!d && !w.err) || (d && Date.now() - w.at > 24 * 3600e3);
   if (due && !w.busy && Date.now() - w.failAt > 60e3) labLoad();
   if (!d) return `<div class="sec-h"><h2>Draft lab</h2></div><div class="card"><p class="muted">${w.err ? `The rookie-draft study isn't available (${esc(w.err)}). It is rebuilt every Tuesday.` : 'Loading ten years of rookie drafts…'}</p></div>`;
-  return draftLabHtml(d, { tab, cls: w.cls }, { esc, posTag, pngBtn });
+  return draftLabHtml(d, { tab, cls: w.cls }, { esc, posTag, pngBtn, crest: crestSrc() });
 }
 
 // The summary the nightly job publishes (scripts/sleeper-wide, lib/wide.js).
@@ -5530,6 +5530,18 @@ const actions = {
   worstMode(el) { S.ui.worstMode = el.dataset.mode; render(); },
   worstBasis(el) { S.ui.worstBasis = el.dataset.basis; render(); },
   labClass(el) { S.dlab.cls = el.dataset.cls === 'all' ? 'all' : Number(el.dataset.cls); render(); },
+  // Print the Draft lab report: a copy of it is put beside the app, and the print styles show only that copy.
+  labPrint() {
+    const src = document.querySelector('#view .rp');
+    if (!src) return;
+    let box = document.getElementById('print-lab');
+    if (!box) { box = document.createElement('div'); box.id = 'print-lab'; document.body.appendChild(box); }
+    box.innerHTML = src.outerHTML;
+    document.body.classList.add('print-lab');
+    const done = () => { document.body.classList.remove('print-lab'); box.innerHTML = ''; window.removeEventListener('afterprint', done); };
+    window.addEventListener('afterprint', done);
+    window.print();
+  },
   votWhen(el) { S.ui.vot.when = el.dataset.when; render(); },
   votFrom(el) { S.ui.vot.from = el.dataset.from; render(); },
   votTrades(el) { S.ui.sumHi = Number(el.dataset.rid); location.hash = '#summary'; setTimeout(() => { const r = document.getElementById('sum-hl'); if (r) r.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 120); },
