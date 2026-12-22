@@ -1530,3 +1530,19 @@ table.t tr.total td { border-top: 2px solid var(--line-2); font-weight: 700; }
 /* Rookie draft: positions taken in the mock beside the usual */
 .t.mockmix { margin-top: 10px; }
 .t.mockmix td, .t.mockmix th { padding-top: 6px; padding-bottom: 6px; }
+
+/* League trades: measure and order controls, best and worst lists */
+.tr-bar { display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: center; margin-bottom: 14px; }
+.tr-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 32px; }
+.tr-h { margin: 0 0 2px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; }
+.tr-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.tr-rank { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 14px; font-variant-numeric: tabular-nums; }
+.tr-rank.good { background: rgb(var(--green-rgb) / .18); color: var(--good-t); }
+.tr-rank.bad { background: rgb(var(--red-rgb) / .16); color: var(--bad-t); }
+.tr-main { flex: 1; min-width: 0; }
+.tr-main .who { flex-wrap: wrap; gap: 4px 10px; }
+.tr-what { margin-top: 3px; overflow-wrap: anywhere; }
+.tr-fig { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 17px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tr-tag { display: flex; flex-wrap: wrap; gap: 4px 22px; margin: 14px 0 -4px; padding: 6px 12px; border-radius: 8px; background: var(--surf-1); border: 1px solid var(--line); font-size: 13px; }
+.trade.tr-flash { outline: 2px solid var(--gold); outline-offset: 4px; }
+@media (max-width: 900px) { .tr-cols { grid-template-columns: 1fr; } }

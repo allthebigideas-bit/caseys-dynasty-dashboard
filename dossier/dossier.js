@@ -12,6 +12,7 @@ import { DEFAULT_PLAN } from '../lib/engine.js';
 import { fcTrades } from '../lib/fctrades.js';
 import { repairBoard } from '../lib/draft.js';
 import { mockDraft, draftHistory, mockMix } from '../lib/mock.js';
+import { bestAndWorst, sortTrades, verdict } from '../lib/traderank.js';
 import { normName, store, nextWindowStart, sleeperWaiverDay, leagueKey } from '../lib/util.js';
 import { ownTeam } from '../lib/ownteam.js';
 import { quickRefresh } from '../lib/alerts.js';
@@ -2507,6 +2508,36 @@ function tradeCard(nt) {
   </div>`;
 }
 
+// League trades: the best and worst sides of any deal, then every trade, newest first or
+// ranked by how lopsided it turned out. One measure drives both (lib/traderank.js).
+const TRADE_MEASURES = [['now', 'Value today'], ['then', 'Value at the trade'], ['pts', 'Starter points since']];
+const TRADE_ORDERS = [['new', 'Newest'], ['lop', 'Most lopsided'], ['even', 'Closest']];
+function leagueTradesHtml(scaleNote) {
+  const m = S.model;
+  const measure = TRADE_MEASURES.some(([v]) => v === S.ui.tradeMeasure) ? S.ui.tradeMeasure : 'now';
+  const order = TRADE_ORDERS.some(([v]) => v === S.ui.tradeOrder) ? S.ui.tradeOrder : 'new';
+  const all = S.ui.history ? m.leagueTrades.concat(m.histTrades) : m.leagueTrades;
+  const nm = (nt, r) => (team(r) ? tname(r) : (nt.nameOf && nt.nameOf[r]) || tname(r));
+  const fig = (v) => (measure === 'pts' ? `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(1)} pts` : `${v > 0 ? '+' : v < 0 ? '−' : ''}${k(Math.abs(v))}`);
+  const what = (nt, rid) => { const it = (nt.recv && nt.recv[rid]) || []; const names = it.map((a) => (a.kind === 'pick' ? a.label : a.name)).filter(Boolean); return names.length ? `${names.slice(0, 3).join(', ')}${names.length > 3 ? ` +${names.length - 3} more` : ''}` : 'nothing'; };
+  const { best, worst, sides } = bestAndWorst(all, measure, 5);
+  const row = (s2, i, cls) => {
+    const others = s2.nt.rids.filter((r) => r !== s2.rid);
+    return `<div class="tr-row"><span class="tr-rank ${cls}">${i + 1}</span><div class="tr-main"><div class="who">${teamAvatar(team(s2.rid))}<b>${team(s2.rid) ? tlink(s2.rid) : esc(nm(s2.nt, s2.rid))}</b><span class="muted small">with ${others.map((r) => esc(nm(s2.nt, r))).join(', ')} · ${esc(dateStr(s2.nt.created))}${s2.nt.season && s2.nt.season !== m.league.season ? ` ${s2.nt.season}` : ''}</span></div><div class="small muted tr-what">Got ${esc(what(s2.nt, s2.rid))} <span class="faint">for</span> ${esc(others.map((r) => what(s2.nt, r)).join('; '))}</div></div><div class="tr-fig"><b class="${s2.net > 0 ? 'up' : 'down'}">${fig(s2.net)}</b><button class="link small" data-png-hide="1" data-action="tradeJump" data-id="${esc(s2.nt.id)}">See trade</button></div></div>`;
+  };
+  const measureWord = measure === 'now' ? 'value received minus value given, at today\'s values (hindsight)' : measure === 'then' ? 'value received minus value given, at the values when the trade was made' : 'starter points scored since by the players received, minus by the players sent away';
+  const missing = all.length * 2 > sides ? ` ${measure === 'then' ? 'Only trades we have values from the time for are ranked' : measure === 'pts' ? 'Only trades whose players have started since are ranked' : 'Trades with no value data are left out'}.` : '';
+  const seg = (list, cur, action) => `<span class="tseg2">${list.map(([v, l]) => `<button class="${v === cur ? 'on' : ''}" data-action="${action}" data-v="${v}" aria-pressed="${v === cur}">${esc(l)}</button>`).join('')}</span>`;
+  const board = best.length || worst.length ? `<div class="card" id="trade-bw"><div class="sec-h"><h2>Best and worst trades</h2><span class="row" style="gap:10px" data-png-hide="1">${pngBtn('trade-bw', `Best and worst trades: ${TRADE_MEASURES.find(([v]) => v === measure)[1].toLowerCase()}`, 'best-and-worst-trades', 2, { sub: S.ui.history ? 'Every season on record' : `${m.league.season} season` })}</span></div>
+      <p class="lede">Ranked by ${measureWord}. A two-team trade shows up on both lists: one side's best is the other's worst.${missing}</p>
+      <div class="tr-cols"><div><h4 class="tr-h up">Best</h4>${best.length ? best.map((s2, i) => row(s2, i, 'good')).join('') : '<p class="muted">Nobody is ahead on this measure yet.</p>'}</div><div><h4 class="tr-h down">Worst</h4>${worst.length ? worst.map((s2, i) => row(s2, i, 'bad')).join('') : '<p class="muted">Nobody is behind on this measure yet.</p>'}</div></div></div>` : '';
+  const list = sortTrades(all, order, measure);
+  const tag = (nt) => { if (order === 'new') return ''; const v = verdict(nt, measure); return v ? `<div class="tr-tag"><span>Best for <b>${esc(nm(nt, v.win.rid))}</b> <b class="up">${fig(v.win.net)}</b></span><span>Worst for <b>${esc(nm(nt, v.lose.rid))}</b> <b class="down">${fig(v.lose.net)}</b></span></div>` : '<div class="tr-tag"><span class="muted">No figure on this measure</span></div>'; };
+  return `<div class="tr-bar"><span class="row" style="gap:8px"><span class="muted small">Measure</span>${seg(TRADE_MEASURES, measure, 'tradeMeasure')}</span><span class="row" style="gap:8px"><span class="muted small">Order</span>${seg(TRADE_ORDERS, order, 'tradeOrder')}</span></div>
+    ${board}
+    <div class="card"><div class="sec-h"><h3 style="margin:0">Every league trade, graded</h3><button class="link" data-action="toggleHistory">${S.ui.history ? 'Hide earlier seasons' : `Show earlier seasons (${m.histTrades.length})`}</button></div>${scaleNote}${list.length ? list.map((nt) => tag(nt) + tradeCard(nt)).join('') : '<p class="muted">No trades yet.</p>'}</div>`;
+}
+
 // Every deal between you and this manager, tabbed by outcome, with stats per tab.
 function dealTabs(t) {
   const m = S.model;
@@ -2687,8 +2718,7 @@ function viewTrades(sub) {
           <div class="tside"><div class="hd"><b>You get</b><span class="grades" title="Includes KTC's adjustment for the side giving fewer, better pieces">KTC ${k(i.mine)} with adj. ${grade(letterGrade(i.mine, i.theirs))}</span></div>${i.get.map((a) => assetLine(a, false)).join('')}<div class="tot"><span>To you: ${k(i.myGet)} · <b class="up">${signPct(i.myGain)}</b> by your valuation</span><span>KTC ${signPct(i.ktcGain)}${i.fair ? ' · fair' : ''}</span></div></div>
         </div>${i.cuffNotes && i.cuffNotes.length ? `<div class="cuffnote">🔗 ${esc(i.cuffNotes.join(' · '))}</div>` : ''}`).join('')}</div>`).join('') : `<p class="muted">No packages pass both tests right now.${o.shop ? ' Try adding a lower pick discount, or a different player.' : ''}</p>`}</div>`;
   }
-  const list = S.ui.history ? m.leagueTrades.concat(m.histTrades) : m.leagueTrades;
-  return nav + `<div class="card"><div class="sec-h"><h3 style="margin:0">Every league trade, graded</h3><button class="link" data-action="toggleHistory">${S.ui.history ? 'Hide earlier seasons' : `Show earlier seasons (${m.histTrades.length})`}</button></div>${scaleNote}${list.length ? list.map(tradeCard).join('') : '<p class="muted">No trades yet.</p>'}</div>`;
+  return nav + leagueTradesHtml(scaleNote);
 }
 
 function labAssets(rid) {
@@ -5397,6 +5427,9 @@ const actions = {
   },
   seasonSort(el) { const key = el.dataset.key; const st = S.ui.season; if (st.key === key) st.dir = -st.dir; else { st.key = key; st.dir = ['name', 'standing', 'avgSeed', 'pa', 'sos'].includes(key) ? 1 : -1; } render(); },
   toggleHistory() { S.ui.history = !S.ui.history; render(); },
+  tradeMeasure(el) { S.ui.tradeMeasure = el.dataset.v; render(); },
+  tradeOrder(el) { S.ui.tradeOrder = el.dataset.v; render(); },
+  tradeJump(el) { const d = document.getElementById(`tx-${el.dataset.id}`); if (d) { d.scrollIntoView({ behavior: 'smooth', block: 'center' }); d.classList.add('tr-flash'); setTimeout(() => d.classList.remove('tr-flash'), 1600); } },
   labClear() { S.lab.picked.clear(); render(); },
   labRemove(el) { S.lab.picked.delete(el.dataset.key); render(); },
   labAdd(el) { S.lab.picked.add(el.dataset.key); render(); },
