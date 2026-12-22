@@ -2012,6 +2012,15 @@ function mockHistory() {
   return w.hist;
 }
 
+// Whose picks the mock draft export marks in gold: the team being viewed unless another team,
+// or no one, was chosen beside the Export button. Returns a roster id, or null for no one.
+function mockHighlight() {
+  const m = S.model, pick = S.ui.mockHi;
+  if (pick === 'none') return null;
+  if (pick != null && team(Number(pick))) return Number(pick);
+  return team(S.ui.draftRid) ? S.ui.draftRid : m.me;
+}
+
 // Mock draft for next year's order: the board, the pace positions have gone at in past drafts,
 // and each team's weakest rooms (lib/mock.js). A team's rank at a position is the average of
 // its room's dynasty-value rank and its starters' rank, so both the future and the lineup count.
@@ -2244,7 +2253,7 @@ function viewDraft() {
         ${capitalCard(focus)}
         ${own ? outWithOldCard() : ''}
         <div class="card"><h3>How to win this draft</h3><ul class="ev">${tips.map((t) => `<li class="d-${t.dir}">${esc(t.text)}</li>`).join('')}</ul></div>
-        <div class="card"><div class="sec-h"><h3 style="margin:0">${y} draft order, rounds 1-2</h3><button class="btn sm primary" data-action="exportMock">${icon('download')}Export mock draft</button></div><p class="lede">${m.draftOrderMethod === 'standings' ? 'Order from the playoff simulation: worst projected finish picks first.' : m.draftOrderMethod === 'maxpf' ? 'Non-playoff teams by projected max PF (lowest first: best lineup each week so far, plus the same weekly pace for the rest of the season), then playoff teams by projected finish.' : 'Every team by projected max PF, lowest first.'} Change this in Settings. "Mock pick" starts from ${board ? esc(board.mine ? 'your board' : board.source) : 'a prospect board (add one below)'}, then makes it draft like this format does. ${mock.history ? `Rookie drafts from ${mock.history.classes[0]} to ${mock.history.classes[mock.history.classes.length - 1]} (12 teams, one quarterback) set how many of each position are usually gone by each pick: a pick that would run past that, such as a third quarterback in round one, is held back and the player slides.` : 'The Draft lab study has not loaded yet, so positions are not yet paced against past drafts.'} Each team then weighs the next few prospects against its weakest positions (league rank of its room by dynasty value and by starters), so a stacked team lets that player slide; the first three picks hardly look at need. "Starter rate" is how often that slot produced a weekly starter in past classes.${m.draftOrderFrom === 'playoffs' ? ' Playoff teams are in reverse order of where they are finishing in the playoffs: real results, plus live odds for games being played.' : ''}</p>
+        <div class="card"><div class="sec-h"><h3 style="margin:0">${y} draft order, rounds 1-2</h3><span class="row" style="gap:8px"><label class="muted small" for="mockhi">Highlight in export</label><select class="sel" id="mockhi" data-mockhi="1">${(() => { const hi = mockHighlight(); return `<option value="none"${hi == null ? ' selected' : ''}>No one</option>${[...m.teams].sort((a2, b2) => (b2.rid === m.me) - (a2.rid === m.me) || a2.name.localeCompare(b2.name)).map((t2) => `<option value="${t2.rid}"${t2.rid === hi ? ' selected' : ''}>${t2.rid === m.me ? `My picks (${esc(t2.name)})` : esc(t2.name)}</option>`).join('')}`; })()}</select><button class="btn sm primary" data-action="exportMock">${icon('download')}Export mock draft</button></span></div><p class="lede">${m.draftOrderMethod === 'standings' ? 'Order from the playoff simulation: worst projected finish picks first.' : m.draftOrderMethod === 'maxpf' ? 'Non-playoff teams by projected max PF (lowest first: best lineup each week so far, plus the same weekly pace for the rest of the season), then playoff teams by projected finish.' : 'Every team by projected max PF, lowest first.'} Change this in Settings. "Mock pick" starts from ${board ? esc(board.mine ? 'your board' : board.source) : 'a prospect board (add one below)'}, then makes it draft like this format does. ${mock.history ? `Rookie drafts from ${mock.history.classes[0]} to ${mock.history.classes[mock.history.classes.length - 1]} (12 teams, one quarterback) set how many of each position are usually gone by each pick: a pick that would run past that, such as a third quarterback in round one, is held back and the player slides.` : 'The Draft lab study has not loaded yet, so positions are not yet paced against past drafts.'} Each team then weighs the next few prospects against its weakest positions (league rank of its room by dynasty value and by starters), so a stacked team lets that player slide; the first three picks hardly look at need. "Starter rate" is how often that slot produced a weekly starter in past classes.${m.draftOrderFrom === 'playoffs' ? ' Playoff teams are in reverse order of where they are finishing in the playoffs: real results, plus live odds for games being played.' : ''}</p>
           <div class="scroll"><table class="t"><thead><tr><th>Pick</th><th>Owner</th><th class="num">Record</th><th class="num">Max PF (proj.)</th><th>Mock pick</th><th class="num">Starter rate</th><th class="num">Value</th></tr></thead><tbody>${r12.map(orderRow).join('')}</tbody></table></div>
           ${mockMixHtml(mock, [1, 2])}
           <a class="link small" href="#picks">Every pick, ${m.pickSeasons.join(' and ')}</a></div>
@@ -4708,14 +4717,14 @@ function mockDraftPoster() {
   const picksY = m.picks.filter((p) => p.season === y).map((p) => ({ ...p, overall: p.slot ? (p.round - 1) * n + p.slot : null })).sort((a, b) => (a.overall || 999) - (b.overall || 999));
   const rounds = [...new Set(picksY.map((p) => p.round))].sort((a, b) => a - b);
   const mock = mockFor(m, picksY, board);
-  const focus = team(S.ui.draftRid) ? S.ui.draftRid : m.me;
+  const focus = mockHighlight();
   const method = m.draftOrderMethod === 'standings' ? 'Order: projected finish, worst picks first' : m.draftOrderMethod === 'maxpf' ? 'Order: non-playoff teams by projected max PF, then playoff teams' : 'Order: projected max PF, lowest first';
   return {
     banner: 4,
     file: `${String(m.league.name || 'league').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}-${y}-mock-draft.png`,
     eyebrow: `${m.league.name} · ${y} rookie draft`,
     title: `${y} Mock Draft`,
-    highlight: focus === m.me ? 'your' : `${tname(focus)}'s`,
+    highlight: focus == null ? false : focus === m.me ? 'your' : `${tname(focus)}'s`,
     subtitle: `${method} · as of ${new Date().toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}`,
     rounds: rounds.map((r) => ({
       label: `Round ${r}`,
@@ -5623,7 +5632,8 @@ document.addEventListener('change', async (e) => {
     await runSync();
     return;
   }
-  if (el.dataset.draftteam) { S.ui.draftRid = Number(el.value); render(); return; }
+  if (el.dataset.draftteam) { S.ui.draftRid = Number(el.value); S.ui.mockHi = null; render(); return; }
+  if (el.dataset.mockhi) { S.ui.mockHi = el.value; return; } // only the export reads it: no redraw needed
   if (el.dataset.votteam) { S.ui.vot.detail = { ...S.ui.vot.detail, rid: Number(el.value) }; location.hash = `#ledger/${el.value}`; return; }
   if (el.dataset.pick === 'league') {
     try { await pickLeague(el.value); } catch (err) { S.pick.error = err.message; }

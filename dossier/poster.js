@@ -513,6 +513,7 @@ const POS_COLOR = { QB: '#ff6f93', RB: '#43d885', WR: '#5fb0ff', TE: '#ffb44f' }
 /**
  * spec = {
  *   file, title, eyebrow, subtitle, notes, footLabel,
+ *   highlight: whose picks carry the gold border ("your", "danvh's"), or false for no one,
  *   rounds: [{ label, picks: [{ pick, owner, avatar, via, isMe, player: { name, pos, school } | null }] }]
  * }
  * Rounds sit side by side (up to four per band), each pick a card: pick number,
@@ -549,7 +550,7 @@ export async function drawMockDraft(spec) {
     lx += 74;
   }
   ctx.textAlign = 'left'; ctx.fillStyle = MUTED; ctx.font = font(19, 600);
-  ctx.fillText(`Gold border = ${spec.highlight || 'your'} picks   ·   "via" = original owner of a traded pick   ·   "Need RB · 11th" = picked for a weak room (11th-best RBs in the league)`, lx + 18, y + 31);
+  ctx.fillText(`${spec.highlight === false ? '' : `Gold border = ${spec.highlight || 'your'} picks   ·   `}"via" = original owner of a traded pick   ·   "Need RB · 11th" = picked for a weak room (11th-best RBs in the league)`, lx + 18, y + 31);
   y += LEGEND;
 
   for (const band of bands) {
