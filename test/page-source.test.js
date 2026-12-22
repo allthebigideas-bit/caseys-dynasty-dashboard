@@ -26,7 +26,7 @@ test('the check itself: a call to a helper that is not there is found', () => {
   assert.deepEqual(undeclaredCalls("import { fooBar as bazQux } from './x.js';\nconst acts = {\n  doThing(el) { return bazQux(el); },\n};\nconst f = (someArg) => someArg(1);"), []);
 });
 
-for (const file of ['dossier/dossier.js', 'dossier/draftlab-view.js']) {
+for (const file of ['dossier/dossier.js', 'dossier/draftlab-view.js', 'dossier/draftlab-report.js', 'dossier/draftlab-kit.js']) {
   test(`${file}: every function it calls exists`, () => {
     const src = fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
     // Words that only look like calls: text inside page copy.
