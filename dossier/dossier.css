@@ -1638,6 +1638,10 @@ table.t tr.total td { border-top: 2px solid var(--line-2); font-weight: 700; }
 .rp-rt { margin: 0 0 4px; display: flex; align-items: center; gap: 10px; font-size: var(--rp-h); font-weight: 800; line-height: 1.25; }
 .rp-rt i { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 13px; background: var(--gold); color: var(--gold-ink); }
 .rp-rule .rp-p { font-size: var(--rp-base); max-width: 86ch; }
+/* No outlines: panels are set apart by their fill and the gutter alone. */
+.rp-panel, .rp-round, .rp-whys, .rp-rule { border: 0; }
+.rp-tile { border-width: 3px 0 0; }
+.rp-panel, .rp-round, .rp-whys, .rp-rule, .rp-tile { background: var(--surf-2); }
 #print-lab { display: none; }
 :root[data-theme="stadium"] .rp-h3, :root[data-theme="stadium"] .rp-rt, :root[data-theme="stadium"] .rp-tile b, :root[data-theme="stadium"] .rp-fig b { font-family: var(--display); letter-spacing: .02em; }
 :root[data-theme="stadium"] .rp-pt, :root[data-theme="stadium"] .rp-rh, :root[data-theme="stadium"] .rp-whyh, :root[data-theme="stadium"] .rp-h4 { font-family: var(--display); font-size: 13px; }
@@ -1698,7 +1702,9 @@ table.t tr.total td { border-top: 2px solid var(--line-2); font-weight: 700; }
   #print-lab .rp-fig b { font-size: 30px; } #print-lab .rp-fig { padding: 0 12px 0 14px; }
   #print-lab .rp-rt i { width: 20px; height: 20px; font-size: 11px; }
   #print-lab .rp-panel, #print-lab .rp-tile, #print-lab .rp-rule, #print-lab .rp-why, #print-lab .rp-round, #print-lab .lab-chart { break-inside: avoid; }
-  #print-lab .pos, #print-lab .pill { font-size: 8.5px; padding: 0 4px; line-height: 1.55; border: 1px solid var(--line-2); }
+  #print-lab .pos, #print-lab .pill { font-size: 8.5px; padding: 0 4px; line-height: 1.55; border: 0; }
+  #print-lab .rp-panel, #print-lab .rp-round, #print-lab .rp-whys, #print-lab .rp-rule, #print-lab .rp-tile { background: var(--surf-1); }
+  #print-lab .pos { background: var(--surf-3); }
   #print-lab .wchart-legend { font-size: 9px; }
   #print-lab a { color: inherit; text-decoration: none; }
 }
