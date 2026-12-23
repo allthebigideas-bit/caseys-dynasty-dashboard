@@ -13,6 +13,7 @@ import { fcTrades } from '../lib/fctrades.js';
 import { repairBoard } from '../lib/draft.js';
 import { mockDraft, draftHistory, mockMix } from '../lib/mock.js';
 import { bestAndWorst, sortTrades, verdict } from '../lib/traderank.js';
+import { RULES } from '../lib/rules.js';
 import { normName, store, nextWindowStart, sleeperWaiverDay, leagueKey } from '../lib/util.js';
 import { ownTeam } from '../lib/ownteam.js';
 import { quickRefresh } from '../lib/alerts.js';
@@ -194,7 +195,7 @@ async function rebuild() {
     playoffLive: S.gd.playoffLive || null,
     book: S.book, dict: S.dict, fpBySid: S.aux.fpBySid || {}, proj: S.aux.proj || {}, sidToFp: S.aux.sidToFp || {},
     snaps: S.snaps, valueHistory: S.vhist, hist: S.hist, vot: S.vot, prod: S.prod, managerNotes: S.notes,
-    prefs: { pickLocks: S.cfg.pickLocks || {}, strategy: S.cfg.strategy, draftOrder: S.cfg.draftOrder || 'standings', shop: S.cfg.shop || null, pickDiscount: S.cfg.pickDiscount != null ? S.cfg.pickDiscount : 0.15, youthBias: S.cfg.youthBias != null ? S.cfg.youthBias : 1, lastSeen: S.prevSeen },
+    prefs: { pickLocks: S.cfg.pickLocks || {}, strategy: S.cfg.strategy, draftOrder: draftOrderRule(), shop: S.cfg.shop || null, pickDiscount: S.cfg.pickDiscount != null ? S.cfg.pickDiscount : 0.15, youthBias: S.cfg.youthBias != null ? S.cfg.youthBias : 1, lastSeen: S.prevSeen },
   });
   try {
     S.model = buildModel(S.raw, ctx());
@@ -337,7 +338,7 @@ function route() {
   const h = (location.hash || '#overview').slice(1).split('/');
   return { page: h[0] || 'overview', id: h[1] || null };
 }
-const PAGE_NAMES = { draftlab: 'Draft lab', gameday: 'Game day', valuetime: 'Value over time', ledger: 'Team ledger', season: 'Season table', form: 'Roster form', block: 'My trade block', draft: 'Rookie draft', overview: 'Overview', summary: 'Trade summary', managers: 'Managers', manager: 'Managers', trades: 'Trades', demand: 'Demand', rising: 'Rising players', movers: 'Pickup movers', positions: 'Positional ranks', startsit: 'Start/Sit', waivers: 'Waivers', picks: 'Picks', compare: 'League compare', tree: 'Trade trees', lopsided: 'Most lopsided trades', branches: 'Most branching trades', market: 'Market', wide: 'Sleeper-wide', settings: 'Settings' };
+const PAGE_NAMES = { rules: 'League rules', draftlab: 'Draft lab', gameday: 'Game day', valuetime: 'Value over time', ledger: 'Team ledger', season: 'Season table', form: 'Roster form', block: 'My trade block', draft: 'Rookie draft', overview: 'Overview', summary: 'Trade summary', managers: 'Managers', manager: 'Managers', trades: 'Trades', demand: 'Demand', rising: 'Rising players', movers: 'Pickup movers', positions: 'Positional ranks', startsit: 'Start/Sit', waivers: 'Waivers', picks: 'Picks', compare: 'League compare', tree: 'Trade trees', lopsided: 'Most lopsided trades', branches: 'Most branching trades', market: 'Market', wide: 'Sleeper-wide', settings: 'Settings' };
 
 
 // Sidebar league switcher: every league the login is in this season. Picking one
@@ -410,6 +411,7 @@ function renderSide() {
       ${item('#picks', 'ticket', 'Picks', r.page === 'picks')}
       ${item('#tree', 'trend', 'Trade trees', r.page === 'tree' || r.page === 'lopsided' || r.page === 'branches')}
       ${item('#compare', 'users', 'League compare', r.page === 'compare')}
+      ${item('#rules', 'note', 'League rules', r.page === 'rules')}
       ${item('#market', 'chart', 'Market', r.page === 'market')}
       ${item('#wide', 'chart', 'Sleeper-wide', r.page === 'wide')}
       ${item('#settings', 'gear', 'Settings', r.page === 'settings')}
@@ -500,6 +502,7 @@ function render() {
       case 'branches': html = viewBranches(); break;
       case 'draft': html = viewDraft(); break;
       case 'draftlab': html = viewDraftLab(r.id || 'average'); break;
+      case 'rules': html = viewRules(); break;
       case 'market': html = viewMarket(); break;
       case 'settings': html = viewSettings(); break;
       default: html = viewOverview();
@@ -945,7 +948,7 @@ function draftProjectionCard(m) {
   const n = m.teams.length;
   const pN = m.league.playoffTeams || 6;
   const y = m.league.season + 1;
-  const method = m.draftOrderMethod || 'standings';
+  const method = m.draftOrderMethod || RULES.draftOrder;
   const picksY = m.picks.filter((p) => p.season === y);
   // Draft slot from final standings: worst record picks first (non-playoff teams), so slot = n + 1 - final rank.
   const rows = m.teams.map((t) => {
@@ -968,7 +971,7 @@ function draftProjectionCard(m) {
       ${method === 'standings' ? `<td class="num">${r.exp ? r.exp.toFixed(1) : '—'}</td><td class="num">${r.first != null ? pct(r.first) : '—'}</td><td class="num">${r.top3 != null ? pct(r.top3) : '—'}</td><td>${dist(r.slotOdds)}</td>` : ''}
       <td>${ownerCell(r.r1)}</td><td>${ownerCell(r.r2)}</td>
     </tr>`).join('');
-  const how = method === 'standings' ? 'Order by projected final standings, worst first (from the same 3,000 simulated seasons)' : method === 'maxpf' ? 'Non-playoff teams by projected max PF, lowest first, then playoff teams by projected finish' : 'Every team by projected max PF, lowest first';
+  const how = method === 'standings' ? 'Order by projected final standings, worst first (from the same 3,000 simulated seasons)' : method === 'maxpf' ? 'League rule: non-playoff teams by projected max PF, lowest first, then playoff teams by projected finish' : 'Every team by projected max PF, lowest first';
   const howPlayoffs = m.draftOrderFrom === 'playoffs' ? ' Playoff teams are in reverse order of where they are finishing in the playoffs: real results, plus live odds for games being played.' : '';
   return `<div class="card" style="margin-top:16px"><div class="sec-h"><h3 style="margin:0">${y} draft pick projections</h3><a class="link small" href="#settings">Draft order rule: change in Settings</a></div>
     <p class="lede">${esc(how)}.${howPlayoffs} The 1st and 2nd columns show who owns each team's pick and its value now.</p>
@@ -2013,6 +2016,11 @@ function mockHistory() {
   return w.hist;
 }
 
+// How the rookie draft is ordered. The league constitution's rule (lib/rules.js) unless the
+// user has picked another in Settings. Stored as draftOrderRule: the older draftOrder setting
+// was saved as "standings" by every Settings save whether or not anyone chose it, so it is ignored.
+function draftOrderRule() { return S.cfg.draftOrderRule || RULES.draftOrder; }
+
 // Whose picks the mock draft export marks in gold: the team being viewed unless another team,
 // or no one, was chosen beside the Export button. Returns a roster id, or null for no one.
 function mockHighlight() {
@@ -2506,6 +2514,20 @@ function tradeCard(nt) {
     ${tradeExplain(nt, nm)}
     ${nt.tree && nt.status !== 'proposed' && nt.src !== 'offer' ? (() => { const ts = treeStats(nt); return `<div class="treelink"><a class="btn sm" href="#tree/${esc(nt.id)}">${icon('trend')} See trade tree</a><span class="faint small">${ts.g ? `${ts.g} generation${ts.g === 1 ? '' : 's'} · ${ts.later} later deal${ts.later === 1 ? '' : 's'}` : 'nothing flipped yet'}</span></div>`; })() : ''}
   </div>`;
+}
+
+// League rules: the constitution's rules in plain words, grouped by the page they govern, with
+// a link to the document itself (lib/rules.js).
+function viewRules() {
+  const m = S.model;
+  const rule = draftOrderRule();
+  const follows = rule === RULES.draftOrder;
+  const sec = (s2) => `<div class="card rules-sec" id="rules-${s2.id}"><div class="sec-h"><h2>${esc(s2.title)}</h2>${s2.page ? `<a class="link small" href="${s2.page}">Open ${esc(s2.pageLabel)}</a>` : ''}</div><dl class="rules-dl">${s2.rules.map(([t, x]) => `<div><dt>${esc(t)}</dt><dd>${esc(x)}</dd></div>`).join('')}</dl>${s2.id === 'draft' ? `<p class="rules-note ${follows ? 'ok' : 'warn'}">${follows ? `The Rookie draft page follows this rule: picks 1 to ${m.teams.length - (m.league.playoffTeams || 6)} by lowest max PF, then the playoff teams by finish.` : `The Rookie draft page is set to a different order (${rule === 'standings' ? 'standings' : 'max PF for every team'}). Change it back under Settings to follow the constitution.`}</p>` : ''}</div>`;
+  return `<div class="card rules-top"><div class="sec-h"><h2>League rules</h2><a class="btn sm primary" href="${esc(RULES.source)}" target="_blank" rel="noopener">${icon('note')}Open the full constitution</a></div>
+      <p class="lede">A plain-words digest of the ${esc(RULES.title)} (${esc(RULES.edition)} edition). The document itself is the authority: if anything here differs from it, the document wins.</p>
+      <div class="rules-quick">${RULES.quick.map(([t, x]) => `<div><span>${esc(t)}</span><b>${esc(x)}</b></div>`).join('')}</div></div>
+    <div class="rules-grid">${RULES.sections.map(sec).join('')}</div>
+    <div class="card"><h3>Not in the constitution</h3><p class="lede">The dashboard takes these from the league's Sleeper settings instead.</p><ul class="rules-ul">${RULES.unstated.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>`;
 }
 
 // League trades: the best and worst sides of any deal, then every trade, newest first or
@@ -4748,7 +4770,7 @@ function mockDraftPoster() {
   const rounds = [...new Set(picksY.map((p) => p.round))].sort((a, b) => a - b);
   const mock = mockFor(m, picksY, board);
   const focus = mockHighlight();
-  const method = m.draftOrderMethod === 'standings' ? 'Order: projected finish, worst picks first' : m.draftOrderMethod === 'maxpf' ? 'Order: non-playoff teams by projected max PF, then playoff teams' : 'Order: projected max PF, lowest first';
+  const method = m.draftOrderMethod === 'standings' ? 'Order: projected finish, worst picks first' : m.draftOrderMethod === 'maxpf' ? 'Order: league rule, non-playoff teams by lowest max PF, then playoff teams' : 'Order: projected max PF, lowest first';
   return {
     banner: 4,
     file: `${String(m.league.name || 'league').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}-${y}-mock-draft.png`,
@@ -5032,7 +5054,7 @@ function viewSettings() {
       <p class="muted">${auth && auth.token ? `Sleeper login: <b style="color:var(--text)">${esc(auth.displayName || auth.userId)}</b>${auth.exp ? `, good until ${esc(new Date(auth.exp).toLocaleDateString())}` : ''}.` : 'No Sleeper login yet. Open sleeper.com in this browser while logged in; the extension picks it up. Without it you still get everything except offers, the trade block and waiver claims.'}</p>
       <div class="grid" style="gap:12px">
         <label class="f">Sleeper username (only needed without a login)<input type="text" id="cfg-username" value="${esc(S.cfg.username || '')}"></label>
-        <label class="f">How your league sets rookie draft order<select id="cfg-draftorder">${[['standings', 'Standings: worst projected finish picks first'], ['maxpf', 'Max PF for non-playoff teams, then playoff teams by finish'], ['maxpf_all', 'Max PF for every team']].map(([v, l]) => `<option value="${v}" ${(S.cfg.draftOrder || 'standings') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label class="f">How your league sets rookie draft order<select id="cfg-draftorder">${[['maxpf', 'League rule: lowest max PF among non-playoff teams, then playoff teams by finish'], ['standings', 'Standings: worst projected finish picks first'], ['maxpf_all', 'Max PF for every team']].map(([v, l]) => `<option value="${v}" ${draftOrderRule() === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         <label class="f">Your strategy for the trade finder<select id="cfg-strategy">${[['auto', 'Automatic (from your posture)'], ['contend', 'Contend: buy starters'], ['rebuild', 'Rebuild: buy youth and picks']].map(([v, l]) => `<option value="${v}" ${S.cfg.strategy === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       </div>
       <div class="row" style="margin-top:14px"><button class="btn primary" data-action="saveSettings">Save and sync</button><button class="btn" data-action="fullSync">Refresh all values</button><button class="btn" data-action="deepScan">Rescan other leagues</button><button class="btn" data-action="watchNow">Check for offers now</button><button class="btn" data-action="lockGate">Lock dashboard</button></div>
@@ -5558,9 +5580,9 @@ const actions = {
     const username = ($('#cfg-username') || {}).value || '';
     const leagueId = S.cfg.leagueId || '';
     const strategy = ($('#cfg-strategy') || {}).value || 'auto';
-    const draftOrder = ($('#cfg-draftorder') || {}).value || 'standings';
+    const draftOrderRuleNew = ($('#cfg-draftorder') || {}).value || RULES.draftOrder;
     const changed = S.raw && String(leagueId) !== String(S.raw.league.league_id);
-    S.cfg = await sync.saveSettings({ username: username.trim(), leagueId, strategy, draftOrder });
+    S.cfg = await sync.saveSettings({ username: username.trim(), leagueId, strategy, draftOrderRule: draftOrderRuleNew });
     if (changed || !S.raw) await runSync();
     else { await rebuild(); render(); }
   },
