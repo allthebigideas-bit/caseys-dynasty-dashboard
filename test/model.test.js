@@ -130,11 +130,21 @@ test('model: in the playoffs, playoff teams pick in reverse order of their playo
   assert.deepEqual([s5, s3, s1, s4, s2, s6].map((rid) => now[rid]), [7, 8, 9, 10, 11, 12], '6th place picks 7th, the champion picks last');
 });
 
-test('model: finished league trades are graded with KTC\'s adjustment whatever trade maths is picked', async () => {
+test('model: league trades are graded with the trade maths picked, KTC\'s adjustment by default', async () => {
   const raw = await rawFor();
-  const ktc = model(raw), roster = model(raw, { prefs: { tradeMath: { method: 'roster', p: 1.54 } } });
-  assert.ok(ktc.leagueTrades.length > 0);
-  const grades = (m) => m.leagueTrades.map((t) => [t.id, t.now && t.now.math, t.rids.map((r) => t.now && t.now[r] && t.now[r].got)]);
-  assert.deepEqual(grades(roster), grades(ktc));
-  assert.ok(ktc.leagueTrades.every((t) => !t.now || t.rids.length !== 2 || t.now.math === 'ktc'));
+  const ktc = model(raw), roster = model(raw, { prefs: { tradeMath: { method: 'roster', p: 1.54 } } }), plain = model(raw, { prefs: { tradeMath: { method: 'sum' } } });
+  const two = (m) => m.leagueTrades.filter((t) => t.rids.length === 2 && t.now);
+  assert.ok(two(ktc).length > 0);
+  assert.ok(two(ktc).every((t) => t.now.math === 'ktc'));
+  assert.ok(two(roster).every((t) => t.now.math === 'roster'));
+  for (const t of two(roster)) {
+    const p = plain.leagueTrades.find((x) => x.id === t.id);
+    for (const r of t.rids) {
+      assert.equal(t.now[r].raw, p.now[r].got, 'the pieces are worth the same before the maths');
+      assert.ok(t.now[r].got <= t.now[r].raw, 'roster spots never add value');
+      assert.equal(t.now[r].adj, t.now[r].got - t.now[r].raw);
+      if (t.recv[r].filter((a) => a.v > 0).length === 1) assert.equal(t.now[r].got, t.now[r].raw, 'one piece keeps its value');
+    }
+  }
+  assert.ok(two(roster).some((t) => t.rids.some((r) => t.now[r].adj < 0)), 'some deal has a side with several pieces');
 });

@@ -1140,7 +1140,7 @@ function viewValueTime() {
       <tr class="tot"><td><b>League</b></td>${bridgeCols.map(([key]) => cell(key, tot(key))).join('')}</tr></tbody></table></div>
     <div class="faint small" style="margin:8px 0 0;display:grid;gap:4px">
       <div>${startName} + Trades${fromSeason ? ' + Rookie drafts + New pick year' : ''} + Waivers added − Value lost + Appreciation = Today. Like today's values, a team's value counts picks for the next two rookie drafts only; when a draft is done, the year after next starts counting ("New pick year").</div>
-      <div><b>Trades</b> are Trade summary's "Net then" figures${from === 'startup' ? ', this season plus earlier seasons' : ' for this season'}: what each trade was worth the week it happened, with KTC's package adjustment. Click one to see each trade next to Trade summary's figures.${anyEarlier ? ` "3 of 8" means 3 of the team's 8 trades${from === 'startup' ? '' : ' this season'} fall inside this window.` : ''} Anything a traded-for player gained or lost since shows up in Appreciation.</div>
+      <div><b>Trades</b> are Trade summary's "Net then" figures${from === 'startup' ? ', this season plus earlier seasons' : ' for this season'}: what each trade was worth the week it happened, using ${mathHow()}. Click one to see each trade next to Trade summary's figures.${anyEarlier ? ` "3 of 8" means 3 of the team's 8 trades${from === 'startup' ? '' : ' this season'} fall inside this window.` : ''} Anything a traded-for player gained or lost since shows up in Appreciation.</div>
       <div><b>Waivers added</b> and <b>Value lost</b> are what players were worth the week they were added or dropped. <b>Appreciation</b> is every asset's change while the team held it. Click any of those numbers for the player-by-player list.</div>
       ${Object.keys(V.mismatch).length ? `<div>Some moves are missing from Sleeper's list for ${Object.keys(V.mismatch).map((rid) => esc(tname(Number(rid)))).join(', ')}, so their Appreciation also carries those players.</div>` : ''}
     </div></div>`;
@@ -1375,7 +1375,7 @@ function viewSummary() {
   const others = rows.filter((r) => !r.isMe);
   const tot = (key) => others.reduce((s2, r) => s2 + (r[key] || 0), 0);
   const asks = others.filter((r) => r.ask != null);
-  return myOffersCard(m) + `<div class="sec-h" style="margin-top:18px"><h2>Manager summary</h2><span class="row" style="gap:10px">${ktcSourceSeg()}<button class="btn sm primary" data-action="exportSummary">${icon('download')}Export PNG</button><button class="toggle ${S.ui.neutral ? 'on' : ''}" data-action="toggleNeutral" title="Hide postures, ease ratings, avoid tags and your notes so you can show this screen to others">Share view <span class="sw"></span></button></span></div><div class="row" style="margin:-6px 0 12px"><span class="muted small">Click a column to sort. Offer columns only count offers between you and that manager: Sleeper hides other managers' offers to each other.</span></div>
+  return mathBar() + myOffersCard(m) + `<div class="sec-h" style="margin-top:18px"><h2>Manager summary</h2><span class="row" style="gap:10px">${ktcSourceSeg()}<button class="btn sm primary" data-action="exportSummary">${icon('download')}Export PNG</button><button class="toggle ${S.ui.neutral ? 'on' : ''}" data-action="toggleNeutral" title="Hide postures, ease ratings, avoid tags and your notes so you can show this screen to others">Share view <span class="sw"></span></button></span></div><div class="row" style="margin:-6px 0 12px"><span class="muted small">Click a column to sort. Offer columns only count offers between you and that manager: Sleeper hides other managers' offers to each other.</span></div>
   <div class="three" style="margin-bottom:16px">
     <div class="card tile">${icon('swap')}<div class="num">${tot('hisSent')} / ${tot('mySent')}</div><div class="lab">Offers to you / from you</div></div>
     <div class="card tile">${icon('x')}<div class="num">${tot('hisRej')} / ${tot('myRej')}</div><div class="lab">Your offers rejected / offers you rejected</div></div>
@@ -1386,7 +1386,7 @@ function viewSummary() {
       <tr class="grp-h">${groupHead}</tr>
       <tr>${colHead}</tr>
     </thead><tbody>${body}</tbody></table></div>
-    <p class="faint small" style="margin:10px 0 0">Net value is what a manager received minus what he gave across his trades in this league, in KTC-scale points (including KTC's adjustment for uneven deals). "Then" uses values from the week of each trade; "now" uses today's. Picks that have been used count as the player drafted with them. Pts +/− is starter points: what the players a manager received scored in his starting lineup after each trade, minus what the players he sent away scored in their new team's lineup (regular season, every season we have lineups for). Rising, peak and declining use each position's typical peak ages and the aging model. Other leagues come from each manager's other ${m.league.season} Sleeper leagues (rescan in Settings).</p></div>` + passedAroundCard(m);
+    <p class="faint small" style="margin:10px 0 0">Net value is what a manager received minus what he gave across his trades in this league, in KTC-scale points (using ${mathHow()}). "Then" uses values from the week of each trade; "now" uses today's. Picks that have been used count as the player drafted with them. Pts +/− is starter points: what the players a manager received scored in his starting lineup after each trade, minus what the players he sent away scored in their new team's lineup (regular season, every season we have lineups for). Rising, peak and declining use each position's typical peak ages and the aging model. Other leagues come from each manager's other ${m.league.season} Sleeper leagues (rescan in Settings).</p></div>` + passedAroundCard(m);
 }
 
 function passedAround(m) {
@@ -2016,7 +2016,7 @@ function mockHistory() {
   return w.hist;
 }
 
-// Which trade maths the Trade lab, offers and trade finders use (lib/ktcmath.js): KTC's package
+// Which trade maths every trade page uses (lib/ktcmath.js): KTC's package
 // adjustment, the roster-spot maths (several pieces count for less than their sum), or the plain sum.
 function tradeMath() { return { method: TRADE_MATHS.includes(S.cfg.tradeMath) ? S.cfg.tradeMath : 'ktc', p: rosterP(S.cfg.rosterP) }; }
 const MATH_LABELS = [['ktc', 'KTC adjustment'], ['roster', 'Roster spots'], ['sum', 'Plain sum']];
@@ -2034,6 +2034,9 @@ function adjText(adj, method, short = false) {
   if (method === 'roster') return ` after ${k(Math.abs(adj))} off for roster spots`;
   return short ? ` incl. ${k(adj)} adj.` : ` incl. ${k(adj)} KTC adj.`;
 }
+// A signed adjustment: "+1.2k", "−2.2k" or "0".
+const sgnAdj = (v) => (v > 0 ? `+${k(v)}` : v < 0 ? `−${k(-v)}` : '0');
+const adjName = () => (tradeMath().method === 'roster' ? 'Roster spots' : 'KTC package adj.');
 function mathBar() {
   const math = tradeMath();
   const seg = MATH_LABELS.map(([v, l]) => `<button class="${v === math.method ? 'on' : ''}" data-action="tradeMath" data-v="${v}" aria-pressed="${v === math.method}">${esc(l)}</button>`).join('');
@@ -2041,7 +2044,7 @@ function mathBar() {
   const what = math.method === 'roster' ? `Each side is totalled so that several pieces count for less than their sum, because each one takes a roster spot and only so many can start. One piece keeps its full value; 2 equal pieces count as ${sharePct(2, math.p)}% of their sum, 3 as ${sharePct(3, math.p)}%, 4 as ${sharePct(4, math.p)}%.`
     : math.method === 'sum' ? 'Each side is the plain sum of its pieces: four 2,500 players equal one 10,000 player.'
       : 'Each side is its sum plus KTC\'s bonus for the side getting the best player. This is what KeepTradeCut\'s own calculator shows.';
-  return `<div class="card mathbar"><div class="tr-bar" style="margin:0"><span class="row" style="gap:8px"><span class="muted small">Trade maths</span><span class="tseg2">${seg}</span></span>${strength}</div><p class="faint small" style="margin:8px 0 0">${what} Applies to Trade lab, offers and the trade finders. League trades and trade trees stay on KTC's adjustment.</p></div>`;
+  return `<div class="card mathbar"><div class="tr-bar" style="margin:0"><span class="row" style="gap:8px"><span class="muted small">Trade maths</span><span class="tseg2">${seg}</span></span>${strength}</div><p class="faint small" style="margin:8px 0 0">${what} Applies to every trade page: Trade summary, League trades, offers, Trade lab, the trade finders and trade trees.</p></div>`;
 }
 
 // How the rookie draft is ordered. The league constitution's rule (lib/rules.js) unless the
@@ -2504,7 +2507,7 @@ function tradeExplain(nt, nm) {
   }
   moves.sort((x, y) => Math.abs(y.ch) - Math.abs(x.ch));
   const adjThen = tA.adj ? A : nt.then[B].adj ? B : null, adjNow = nA.adj ? A : nt.now[B].adj ? B : null;
-  const adjNote = adjThen != null && adjNow != null && adjThen !== adjNow ? ` KTC's bonus for receiving the best player in the deal has moved from ${esc(nm(adjThen))}'s side (${k(nt.then[adjThen].adj)}) to ${esc(nm(adjNow))}'s (${k(nt.now[adjNow].adj)}), which swings the grades more than the raw values do.` : '';
+  const adjNote = (nt.now || {}).math === 'ktc' && adjThen != null && adjNow != null && adjThen !== adjNow ? ` KTC's bonus for receiving the best player in the deal has moved from ${esc(nm(adjThen))}'s side (${k(nt.then[adjThen].adj)}) to ${esc(nm(adjNow))}'s (${k(nt.now[adjNow].adj)}), which swings the grades more than the raw values do.` : '';
   return `<div class="explain"><b>At the trade</b> ${lead(shareThen, A, B)}. <b>Today</b> ${lead(shareNow, A, B)}.${moves.length ? ` Since then: ${moves.slice(0, 3).map((x) => `${esc(x.name)} ${k(x.th)} → ${k(x.now)} (${x.ch > 0 ? '+' : ''}${Math.round(x.ch * 100)}%)`).join(', ')}.` : ' Player values have barely moved.'}${adjNote}</div>`;
 }
 
@@ -2730,7 +2733,7 @@ function viewTrades(sub) {
   const m = S.model;
   const subs = [['ledger', 'League trades'], ['offers', `My offers${m.pending.length ? ` (${m.pending.length})` : ''}`], ['worst', 'Worst offers'], ['incoming', 'Offers to you'], ['lab', 'Trade lab'], ['finder', 'Trade finder'], ['week', 'This week']];
   const nav = `<nav class="subtabs">${subs.map(([id, l]) => `<a href="#trades/${id}" class="${id === sub ? 'on' : ''}">${esc(l)}</a>`).join('')}</nav>`;
-  const scaleNote = '<p class="lede">Grades use each side\'s share of the combined value, with KTC\'s value adjustment for uneven deals. Within ±5% is a fair B. A+ and F are for blowouts (one side getting more than twice as much). "At trade" grades use values from the week of the trade (KTC itself for trades under 10 days old); "today" is hindsight with today\'s KTC values. KTC adds a bonus to the side that receives the best single player, so when two players swap places in value the grades can flip.</p>';
+  const ktcScaleNote = '<p class="lede">Grades use each side\'s share of the combined value, with KTC\'s value adjustment for uneven deals. Within ±5% is a fair B. A+ and F are for blowouts (one side getting more than twice as much). "At trade" grades use values from the week of the trade (KTC itself for trades under 10 days old); "today" is hindsight with today\'s KTC values. KTC adds a bonus to the side that receives the best single player, so when two players swap places in value the grades can flip.</p>';
   const offersNote = `<p class="lede">Grades use each side's share of the combined value, using ${mathHow()}. Within ±5% is a fair B. A+ and F are for blowouts (one side getting more than twice as much). "At trade" grades use values from the week of the offer; "today" is hindsight with today's KTC values.</p>`;
   if (sub === 'offers') {
     const note = S.raw.gql && !S.raw.gql.ok ? `<div class="notice">${esc(S.raw.gql.error || 'Offers could not be read.')}</div>` : '';
@@ -2772,7 +2775,7 @@ function viewTrades(sub) {
           <div class="tside"><div class="hd"><b>You get</b><span class="grades" title="${esc(finderTitle)}">KTC ${k(i.mine)}${finderWith} ${grade(letterGrade(i.mine, i.theirs))}</span></div>${i.get.map((a) => assetLine(a, false)).join('')}<div class="tot"><span>To you: ${k(i.myGet)} · <b class="up">${signPct(i.myGain)}</b> by your valuation</span><span>KTC ${signPct(i.ktcGain)}${i.fair ? ' · fair' : ''}</span></div></div>
         </div>${i.cuffNotes && i.cuffNotes.length ? `<div class="cuffnote">🔗 ${esc(i.cuffNotes.join(' · '))}</div>` : ''}`).join('')}</div>`).join('') : `<p class="muted">No packages pass both tests right now.${o.shop ? ' Try adding a lower pick discount, or a different player.' : ''}</p>`}</div>`;
   }
-  return nav + leagueTradesHtml(scaleNote);
+  return nav + mathBar() + leagueTradesHtml(tradeMath().method === 'ktc' ? ktcScaleNote : offersNote.replace('the week of the offer', 'the week of the trade'));
 }
 
 function labAssets(rid) {
@@ -3727,7 +3730,7 @@ const treeStats = (nt) => {
 // values from its own time, "then" would just be today's values again, so it's unknown (null).
 const treeThen = (nt, r) => (nt.then && nt.then[r] ? nt.then[r].got : null);
 const treeThenAdj = (nt, r) => (nt.then && nt.then[r] ? nt.then[r].adj || 0 : 0);
-const adjNote = (adj) => (adj ? ` (incl. ${adj > 0 ? '+' : '−'}${k(Math.abs(adj))} KTC package adj.)` : '');
+const adjNote = (adj) => (adj ? (tradeMath().method === 'roster' ? ` (after ${k(Math.abs(adj))} off for roster spots)` : ` (incl. ${adj > 0 ? '+' : '−'}${k(Math.abs(adj))} KTC package adj.)`) : '');
 
 // How much a trade's tree moved for each side: value at the trade vs what it's worth today.
 function treeGain(nt) {
@@ -3762,7 +3765,7 @@ function treeDealSummary(nt) {
   const totals = (r) => {
     const t0 = nt.then && nt.then[r] ? nt.then[r] : null, n0 = nt.now && nt.now[r] ? nt.now[r] : null;
     if (!n0) return '';
-    const adjLine = (t0 && t0.adj) || n0.adj ? `<li class="fadj"><span class="pos PK" style="opacity:0">·</span> KTC package adj. <span class="faint">${t0 ? `${t0.adj ? '+' + k(t0.adj) : '0'} → ` : ''}${n0.adj ? '+' + k(n0.adj) : '0'}</span></li>` : '';
+    const adjLine = (t0 && t0.adj) || n0.adj ? `<li class="fadj"><span class="pos PK" style="opacity:0">·</span> ${adjName()} <span class="faint">${t0 ? `${sgnAdj(t0.adj)} → ` : ''}${sgnAdj(n0.adj)}</span></li>` : '';
     return `${adjLine}<li class="ftot">Total <b>${t0 ? `${k(t0.got)} → ` : ''}${k(n0.got)}</b></li>`;
   };
   return `<div class="fdealsum">${nt.rids.map((r) => `<div><div class="small muted dsh">${tmini(nt, r)} ${esc(treeNm(nt, r))} received</div><ul>${(nt.recv[r] || []).map(item).join('') || '<li class="muted">nothing</li>'}${totals(r)}</ul></div>`).join('<div class="fx">⇄</div>')}</div>`;
@@ -3919,8 +3922,8 @@ function attributionTables(nt, opts = {}) {
     });
     const head = (cont) => `<tr class="mside"><td colspan="8">${tnameLogo(nt, r)} <span class="faint">got</span> ${(nt.recv[r] || []).map((a) => esc(a.kind === 'pick' ? a.label : a.name)).join(', ')}${cont ? ' <span class="faint">(continued)</span>' : ''}</td></tr>`;
     const totalRows = `<tr class="msub"><td colspan="6">${esc(treeNm(nt, r))}: credited assets (plain sum)</td><td class="num">${k(raw)}</td><td class="num"><b>${pf(p)}</b></td></tr>
-      <tr class="msub"><td colspan="6">+ KTC package adjustment <span class="faint">(KTC's calculator credits the side with fewer, better pieces; ${adj ? 'this side gets it' : 'the other side gets it, or neither'})</span></td><td class="num">${adj ? `+${k(adj)}` : '0'}</td><td></td></tr>
-      <tr class="mtotal"><td colspan="6">= ${esc(treeNm(nt, r))}'s side worth today${then != null ? ` · at the trade ${k(then)}${thenAdj ? ` <span class="faint">(${k(then - thenAdj)} + ${k(thenAdj)} adj.)</span>` : ''} · change <b class="${v - then >= 0 ? 'up' : 'down'}">${sk(Math.round(v - then))}</b>` : ' · <span class="faint">no values from the time of the trade</span>'}</td><td class="num"><b>${k(v)}</b></td><td class="num"><b>${pf(p)}</b></td></tr>`;
+      <tr class="msub"><td colspan="6">${tradeMath().method === 'roster' ? `− Roster spots <span class="faint">(several pieces count for less than their sum; one piece keeps its full value)</span>` : tradeMath().method === 'sum' ? 'No adjustment <span class="faint">(plain sum)</span>' : `+ KTC package adjustment <span class="faint">(KTC's calculator credits the side with fewer, better pieces; ${adj ? 'this side gets it' : 'the other side gets it, or neither'})</span>`}</td><td class="num">${sgnAdj(adj)}</td><td></td></tr>
+      <tr class="mtotal"><td colspan="6">= ${esc(treeNm(nt, r))}'s side worth today${then != null ? ` · at the trade ${k(then)}${thenAdj ? ` <span class="faint">(${k(then - thenAdj)} ${thenAdj > 0 ? '+' : '−'} ${k(Math.abs(thenAdj))} ${thenAdj > 0 ? 'adj.' : 'roster spots'})</span>` : ''} · change <b class="${v - then >= 0 ? 'up' : 'down'}">${sk(Math.round(v - then))}</b>` : ' · <span class="faint">no values from the time of the trade</span>'}</td><td class="num"><b>${k(v)}</b></td><td class="num"><b>${pf(p)}</b></td></tr>`;
     return { head, body, total: totalRows };
   };
 
@@ -3930,8 +3933,8 @@ function attributionTables(nt, opts = {}) {
     const { raw, adj, total: v } = sideNow(r);
     const then = treeThen(nt, r), thenAdj = treeThenAdj(nt, r);
     return `<div class="msumcard">${tnameLogo(nt, r)}
-      <div class="mline"><span>Worth at the trade</span><b>${then != null ? k(then) : '—'}</b>${thenAdj ? `<em class="faint">incl. ${k(thenAdj)} adj.</em>` : ''}</div>
-      <div class="mline"><span>Worth today</span><b>${k(v)}</b>${adj ? `<em class="faint">incl. ${k(adj)} adj.</em>` : ''}${then != null ? `<em class="${v - then >= 0 ? 'up' : 'down'}">${sk(Math.round(v - then))}</em>` : ''}</div>
+      <div class="mline"><span>Worth at the trade</span><b>${then != null ? k(then) : '—'}</b>${thenAdj ? `<em class="faint">${adjText(thenAdj, tradeMath().method, true).trim()}</em>` : ''}</div>
+      <div class="mline"><span>Worth today</span><b>${k(v)}</b>${adj ? `<em class="faint">${adjText(adj, tradeMath().method, true).trim()}</em>` : ''}${then != null ? `<em class="${v - then >= 0 ? 'up' : 'down'}">${sk(Math.round(v - then))}</em>` : ''}</div>
       <div class="mline"><span>Starter points banked</span><b>${pf(p)}</b></div></div>`;
   }).join('');
   const ex = [...rows].filter((x) => x.value && x.chain.length).sort((a, b) => a.factor - b.factor || b.attrV - a.attrV)[0]
@@ -3952,7 +3955,7 @@ function attributionTables(nt, opts = {}) {
     <ol class="msteps small">
       <li><b>Split each later deal.</b> When a team flips something from this tree, it often adds other assets. The tree's share of that deal = what the tree's assets were worth that day ÷ everything the team sent (${esc(src)}).</li>
       <li><b>Carry each asset back.</b> Every asset is multiplied by the shares of all the deals on its path. Its value today and the <b>starter points it scored while on the roster</b> both use that same multiplier. Points scored <i>before</i> an asset was flipped count at its own share (the deal hadn't happened yet).</li>
-      <li><b>Add it up, then use KTC's calculator.</b> The credited assets are summed, then KTC's package adjustment is added for the side holding fewer, better pieces (a star is worth more than the same value spread over many picks). The trade's "at the trade" values were graded the same way, so the two are comparable. Released players are worth 0 today but keep the points they scored. Only starting-lineup points count, not bench points.</li>
+      <li><b>${tradeMath().method === 'ktc' ? "Add it up, then use KTC's calculator." : tradeMath().method === 'roster' ? 'Add it up, then count roster spots.' : 'Add it up.'}</b> ${tradeMath().method === 'ktc' ? "The credited assets are summed, then KTC's package adjustment is added for the side holding fewer, better pieces (a star is worth more than the same value spread over many picks)." : tradeMath().method === 'roster' ? 'The credited assets are totalled with the roster-spot maths: a side holding several pieces counts for less than their plain sum, and a single piece keeps its full value.' : 'The credited assets are summed, with no adjustment.'} The trade's "at the trade" values were graded the same way, so the two are comparable. Released players are worth 0 today but keep the points they scored. Only starting-lineup points count, not bench points.</li>
     </ol>
     ${example}`;
   const dealTable = (rowsHtml, cont) => `<h3 class="mh"><span class="dno">1</span> Later deals${cont ? ' <span class="faint">(continued)</span>' : ''}</h3><div class="scroll"><table class="t tlist tmt"><thead><tr><th class="num">Deal</th><th>Date</th><th>Team</th><th>Traded to</th><th>From the tree (value then)</th><th>Added from outside (value then)</th><th class="num">Tree's share</th><th class="num">Got back (today)</th><th class="num">Credited to tree</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`;
