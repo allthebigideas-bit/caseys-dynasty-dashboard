@@ -7,13 +7,14 @@
 // when the next class arrives, the lead page is that class. Returns HTML; dossier.js prints it
 // (data-action labPrint).
 
-import { POS, COLOR, pct, slot, nflSlot, mean, outcome, stackRows, groupCols, traitTags, NUDGE_LABEL, hbars, pairBars, pickLine, nudgeBar } from './draftlab-kit.js';
+import { POS, COLOR, pct, slot, nflSlot, mean, outcome, tierPlayers, tally as tallyOf, hitsIn, starLine, OUTCOMES, OUTCOME_COLOR, stackRows, groupCols, traitTags, NUDGE_LABEL, hbars, pairBars, pickLine, nudgeBar } from './draftlab-kit.js';
 import { draftHistory } from '../lib/mock.js';
 
 const signed = (x) => { const r = Math.round(x * 100); return r === 0 ? '0%' : `${r > 0 ? '+' : '−'}${Math.abs(r)}%`; };
 const BANDS = [['1.01–1.03', 1, 3], ['1.04–1.06', 4, 6], ['1.07–1.12', 7, 12], ['Round 2', 13, 24], ['Round 3', 25, 36], ['Round 4', 37, 48]];
 
 export function draftLabReportHtml(d, h) {
+  tierPlayers(d);
   const { esc, posTag, crest } = h;
   const latest = d.classes[d.classes.length - 1], first = d.classes[0], years = d.classes.length;
   const ahead = latest > d.seasonThrough;                              // the lead class has not been drafted yet
@@ -52,10 +53,10 @@ export function draftLabReportHtml(d, h) {
   const firstAt = (x) => (hist && hist.slot[x] && hist.slot[x][0] ? slot(Math.round(hist.slot[x][0])) : '–');
 
   // ---- 6. ten years ----------------------------------------------------------------------------------
-  const tally = (ps) => { const c = { Star: 0, Hit: 0, Miss: 0, 'Too early': 0 }; for (const p of ps) c[outcome(p, d.trainMax)[0]]++; return c; };
+  const tally = (ps) => tallyOf(ps, d.trainMax);
   const T = tally(drafted);
   const stars = d.players.filter((p) => p.star), hitsAll = d.players.filter((p) => p.hit);
-  const rate = (ps) => { const c = tally(ps), dn = c.Star + c.Hit + c.Miss; return dn ? (c.Star + c.Hit) / dn : null; };
+  const rate = (ps) => { const c = tally(ps), dn = hitsIn(c) + c.Miss; return dn ? hitsIn(c) / dn : null; };
   const steals = d.players.filter((p) => p.rk > 12 && p.hit).sort((a, x) => x.v - a.v).slice(0, 10);
   const busts = d.players.filter((p) => p.rk <= 12 && !p.hit && p.c <= d.trainMax).sort((a, x) => a.rk - x.rk || a.c - x.c).slice(0, 10);
 
@@ -78,7 +79,7 @@ export function draftLabReportHtml(d, h) {
   const page = (n, kicker, title, body) => `<section class="rp-page"><div class="page-art rp-band ${ART[n] || 'pa-b1'}" role="presentation"><div class="pa-txt"><div class="pa-eyebrow">${n} · ${kicker}</div><h2 class="pa-title">${title}</h2></div></div><div class="rp-body">${body}</div>${foot}</section>`;
   // Appendix: one page per class, the average draft pick by pick with how each pick turned out.
   const real = new Set(d.realAdp);
-  const OTONE = { Star: 'star', Hit: 'hit', Miss: 'miss', 'Too early': 'early' };
+  const OTONE = { Star: 'star', Comet: 'comet', Hit: 'hit', Miss: 'miss', 'Too early': 'early' };
   const classPage = (cls, i) => {
     const ps = drafted.filter((p) => p.c === cls).sort((a, x) => a.rk - x.rk);
     const t = tally(ps), early = cls > d.trainMax;
@@ -89,7 +90,7 @@ export function draftLabReportHtml(d, h) {
     const lede = `${real.has(cls) ? `Where each rookie went on average across ${(d.drafts[cls] || 0).toLocaleString()} one-quarterback Sleeper drafts.` : 'Order estimated from position and NFL draft slot; Sleeper has no drafts this far back.'} ${early ? 'Results are still moving: three seasons not yet played.' : 'Results are final.'}`;
     return `<section class="rp-page rp-apx"><div class="page-art rp-band ${i % 2 ? 'pa-board flip' : 'pa-board'}" role="presentation"><div class="pa-txt"><div class="pa-eyebrow">Appendix · ${i + 1} of ${years}</div><h2 class="pa-title">The average ${cls} rookie draft</h2></div></div><div class="rp-body">
       <p class="rp-lede">${lede}</p>
-      <div class="rp-tiles">${tile(t.Star, 'stars', 'lead')}${tile(t.Hit, 'hits short of star')}${tile(t.Miss, 'misses')}${tile(early ? t['Too early'] : pct((t.Star + t.Hit) / (ps.length || 1)), early ? 'too early to call' : 'of the 48 picks hit')}</div>
+      <div class="rp-tiles five">${tile(t.Star, 'stars', 'lead')}${tile(t.Comet, 'comets')}${tile(t.Hit, 'other hits')}${tile(t.Miss, 'misses')}${tile(early ? t['Too early'] : pct(hitsIn(t) / (ps.length || 1)), early ? 'too early to call' : 'of the 48 picks hit')}</div>
       <div class="rp-grid rp-board">${[1, 2, 3, 4].map(round).join('')}</div>
       <div class="rp-grid">
         ${panel(7, 'Positions by round', stackRows(counts, POS, COLOR, { rowH: 24, W: 430, L: 62 }))}
@@ -114,8 +115,8 @@ export function draftLabReportHtml(d, h) {
   const nudgeRows = d.model.nudges.map((n) => ({ label: (NUDGE_LABEL[`${n.pos}:${n.key}`] || `${n.pos} ${n.key}`).replace(/^(Quarterback|Running back|Receiver|Tight end|Any position): /, (m0, w) => `${{ Quarterback: 'QB', 'Running back': 'RB', Receiver: 'WR', 'Tight end': 'TE', 'Any position': 'All' }[w]}: `).replace(/ in his (last|best) college season| \(fewer seasons played\)|, where the market strays from it/g, ''), v: (n.perSd >= 1 ? n.perSd : 1 / n.perSd) - 1 }));
   const baseChart = (x) => panel(6, `${posTag(x)} hit rate by where the NFL took him`, hbars(d.base[x].filter((r) => r.n >= 5).slice(0, 5).map((r) => ({ label: `${r.label} (${r.n})`, v: r.hit, note: `${r.n} players` })), { max: 1, color: COLOR[x], labelW: 118, W: 350, rowH: 22, aria: `${x} hit rate by NFL draft position` }));
   const patPairs = d.patterns.map((p) => ({ label: `${p.pos}: ${p.title.replace(/^(Quarterbacks|Backs|Receivers|Tight ends) (who|that) /, '').replace(/^First-round receivers by age$/, 'age as a first-round receiver').replace(/^Running back size$/, 'size').replace(/^Receiver 40 times$/, '40 time')}`, a: { label: p.rows[0].label, v: p.rows[0].hit }, b: { label: p.rows[p.rows.length - 1].label, v: p.rows[p.rows.length - 1].hit } }));
-  const OUT = ['Star', 'Hit', 'Miss', 'Too early'], OCOL = { Star: 'var(--gold)', Hit: 'var(--green)', Miss: 'var(--red)', 'Too early': 'var(--faint)' };
-  const classCols = d.classes.map((c) => { const ps = drafted.filter((p) => p.c === c); return { label: `${c}${c > d.trainMax ? '*' : ''}`, vals: { Stars: ps.filter((p) => p.star).length, 'Other hits': ps.filter((p) => p.hit && !p.star).length } }; });
+  const OUT = OUTCOMES, OCOL = OUTCOME_COLOR;
+  const classCols = d.classes.map((c) => { const ps = drafted.filter((p) => p.c === c); return { label: `${c}${c > d.trainMax ? '*' : ''}`, vals: { Stars: ps.filter((p) => p.star).length, Comets: ps.filter((p) => p.comet).length, 'Other hits': ps.filter((p) => p.hit && !p.star && !p.comet).length } }; });
   const hmList = (l) => `<div class="rp-list">${l.map((p) => `<div><span class="rp-yr">${p.c}</span>${posTag(p.p)}<b>${esc(p.n)}</b><span class="rp-rm">${p.rk <= 48 ? slot(p.rk) : 'Undrafted'}</span><span class="rp-v">${Math.round(p.v)}</span></div>`).join('')}</div>`;
   const ruleFig = [pct(bands[0].star), pct(starsR1), firstAt('QB'), `${pct(dayOne)}<small> v ${pct(dayThree)}</small>`, signed(b.edge)];
   const ruleCap = ['of top-three picks became stars', 'of stars went in round one', 'where the first QB usually goes', 'hit rate: NFL round one v day three', 'model against the room, back-test'];
@@ -180,17 +181,17 @@ export function draftLabReportHtml(d, h) {
       </div>`)}
 
     ${page(5, 'The record', `Ten years of rookie drafts, ${first}–${latest}`, `
-      <div class="rp-tiles">${tile(drafted.length, `picks studied: ${years} classes of 48`)}${tile(`${T.Star} <small>${pct(T.Star / (drafted.length || 1))}</small>`, 'stars', 'lead')}${tile(`${T.Hit} <small>${pct(T.Hit / (drafted.length || 1))}</small>`, 'hits short of star')}${tile(`${T.Miss} <small>${pct(T.Miss / (drafted.length || 1))}</small>`, `misses · ${T['Too early']} too early to call`)}</div>
+      <div class="rp-tiles five">${tile(drafted.length, `picks studied: ${years} classes of 48`)}${tile(`${T.Star} <small>${pct(T.Star / (drafted.length || 1))}</small>`, 'stars', 'lead')}${tile(`${T.Comet} <small>${pct(T.Comet / (drafted.length || 1))}</small>`, 'comets')}${tile(`${T.Hit} <small>${pct(T.Hit / (drafted.length || 1))}</small>`, 'other hits')}${tile(`${T.Miss} <small>${pct(T.Miss / (drafted.length || 1))}</small>`, `misses · ${T['Too early']} too early to call`)}</div>
       <div class="rp-grid">
         ${panel(6, 'Outcomes by position', stackRows(POS.map((x) => ({ label: x, counts: tally(drafted.filter((p) => p.p === x)) })), OUT, OCOL, { rowH: 26, W: 350, L: 34, short: () => '', aria: 'Outcomes by position' }))}
         ${panel(6, 'Outcomes by round', stackRows([1, 2, 3, 4].map((r) => ({ label: `R${r}`, counts: tally(drafted.filter((p) => Math.ceil(p.rk / 12) === r)) })), OUT, OCOL, { rowH: 26, W: 350, L: 34, short: () => '', aria: 'Outcomes by round' }))}
       </div>
-      <div class="rp-grid">${panel(12, 'Stars and hits by class', groupCols(classCols, ['Stars', 'Other hits'], { Stars: 'var(--gold)', 'Other hits': 'var(--green)' }, { fmt: (v) => Math.round(v), W: 720, H: 150, aria: 'Stars and other hits in each class' }), '* still playing out its first three seasons.')}</div>
+      <div class="rp-grid">${panel(12, 'Stars, comets and hits by class', groupCols(classCols, ['Stars', 'Comets', 'Other hits'], { Stars: 'var(--gold)', Comets: '#a06bff', 'Other hits': 'var(--green)' }, { fmt: (v) => Math.round(v), W: 720, H: 150, aria: 'Stars, comets and other hits in each class' }), '* still playing out its first three seasons.')}</div>
       <div class="rp-grid">
         ${panel(6, '<span class="up">Steals: hits after round one</span>', hmList(steals.slice(0, 8)))}
         ${panel(6, '<span class="down">Busts: first-rounders who never hit</span>', hmList(busts.slice(0, 8)))}
       </div>
-      <p class="rp-cap">Star: a top-${d.star.RB} season at RB or WR, top ${d.star.QB} at QB or TE, in his first three years. Hit: a starter-level season short of that. The last column of each list is value. ${hitsAll.filter((p) => p.rk > 48).length} hits were not drafted at all.</p>`)}
+      <p class="rp-cap">${starLine(d)} Hit: a starter-level season short of that. The last column of each list is value. ${hitsAll.filter((p) => p.rk > 48).length} hits were not drafted at all.</p>`)}
 
     ${page(6, 'On the clock', 'Five rules for draft night', `
       <div class="rp-rules">${rules.map(([t, x], i) => `<div class="rp-rule"><div class="rp-fig"><b>${ruleFig[i]}</b><span>${ruleCap[i]}</span></div><div><h3 class="rp-rt"><i>${i + 1}</i>${t}</h3><p class="rp-p">${x}</p></div></div>`).join('')}</div>
