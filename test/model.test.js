@@ -129,3 +129,12 @@ test('model: in the playoffs, playoff teams pick in reverse order of their playo
   assert.deepEqual(missed.map((rid) => now[rid]).sort((a, b) => a - b), [1, 2, 3, 4, 5, 6]);
   assert.deepEqual([s5, s3, s1, s4, s2, s6].map((rid) => now[rid]), [7, 8, 9, 10, 11, 12], '6th place picks 7th, the champion picks last');
 });
+
+test('model: finished league trades are graded with KTC\'s adjustment whatever trade maths is picked', async () => {
+  const raw = await rawFor();
+  const ktc = model(raw), roster = model(raw, { prefs: { tradeMath: { method: 'roster', p: 1.54 } } });
+  assert.ok(ktc.leagueTrades.length > 0);
+  const grades = (m) => m.leagueTrades.map((t) => [t.id, t.now && t.now.math, t.rids.map((r) => t.now && t.now[r] && t.now[r].got)]);
+  assert.deepEqual(grades(roster), grades(ktc));
+  assert.ok(ktc.leagueTrades.every((t) => !t.now || t.rids.length !== 2 || t.now.math === 'ktc'));
+});

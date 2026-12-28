@@ -1722,3 +1722,7 @@ table.t tr.total td { border-top: 2px solid var(--line-2); font-weight: 700; }
 .rules-ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; color: var(--text-2); }
 @media (max-width: 1000px) { .rules-grid { grid-template-columns: 1fr; } .rules-quick { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .rules-dl > div { grid-template-columns: 1fr; } .rules-quick { grid-template-columns: 1fr; } }
+
+/* Trade maths toggle */
+.mathbar { margin-bottom: 16px; padding: 12px 16px; }
+.mathbar .sel { min-height: 32px; }
