@@ -10,15 +10,18 @@ export const mean = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length :
 export const svgEsc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // Star and comet, worked out from each player's season finishes so every page agrees whatever
-// the study file says: a star has two star-level seasons in his first three years (top 5 at QB
-// or TE, top 12 at RB or WR), a comet has exactly one. Both are hits.
+// the study file says. Both have a star-level season in their first three years (top 5 at QB or
+// TE, top 12 at RB or WR). A star backs it with a second starter-level season (the hit line: top
+// 12 at QB or TE, top 24 at RB, top 36 at WR); a comet does not. Both are hits.
 export function tierPlayers(d) {
   if (d.tiered) return d;
+  const near = d.near || d.start;
   for (const p of d.players) {
     if (!Array.isArray(p.ranks)) { p.comet = p.comet || 0; continue; }
-    const n = p.ranks.filter((r) => r != null && r <= d.star[p.p]).length;
-    p.star = n >= 2 ? 1 : 0;
-    p.comet = n === 1 ? 1 : 0;
+    const two = p.ranks.filter((r) => r != null).sort((a, b) => a - b).slice(0, 2);
+    const peaked = two.length > 0 && two[0] <= d.star[p.p];
+    p.star = peaked && two.length > 1 && two[1] <= near[p.p] ? 1 : 0;
+    p.comet = peaked && !p.star ? 1 : 0;
   }
   d.tiered = true;
   return d;
@@ -37,7 +40,7 @@ export function outcome(p, settled) {
 }
 export function tally(ps, settled) { const c = Object.fromEntries(OUTCOMES.map((o) => [o, 0])); for (const p of ps) c[outcome(p, settled)[0]]++; return c; }
 export const hitsIn = (c) => c.Star + c.Comet + c.Hit;
-export const starLine = (d) => `Star: two top-${d.star.RB} seasons at RB or WR (top ${d.star.QB} at QB or TE) in his first three years. Comet: one such season.`;
+export const starLine = (d) => `Star: a top-${d.star.RB} season at RB or WR (top ${d.star.QB} at QB or TE) in his first three years, backed by a second starter-level season. Comet: the one big season without a second.`;
 
 // Shares as stacked rows. rows: [{ label, counts: { key: n } }]; keys and colors default to the
 // positions (share of each round's picks by position).

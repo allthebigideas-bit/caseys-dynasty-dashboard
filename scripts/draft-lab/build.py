@@ -25,6 +25,8 @@ POS = ['QB', 'RB', 'WR', 'TE']
 REP = {'QB': 13, 'RB': 31, 'WR': 43, 'TE': 13}     # first player below a starting spot, 12 teams
 START = {'QB': 12, 'RB': 24, 'WR': 36, 'TE': 12}   # a hit: a starter-level season in his first three
 STAR = {'QB': 5, 'RB': 12, 'WR': 12, 'TE': 5}
+# A star backs his star-level season with a second starter-level one; without it he is a comet.
+NEAR = START
 FIRST_CLASS = 2014                                  # classes the model learns from start here
 SHOW_FROM = 2017                                    # the ten classes the pages show
 # What the model may nudge on, after the market: (position, column). Chosen for football sense
@@ -115,7 +117,7 @@ def rookies(cache, S, last):
     rows = []
     for p in P.itertuples():
         g = byp.get(p.gsis_id); y0 = int(p.rookie_season); o = {'gsis_id': p.gsis_id}
-        best, hit, stars, v3, seen, ranks = 999, 0, 0, 0.0, 0, []  # stars: star-level seasons so far
+        best, hit, v3, seen, ranks = 999, 0, 0.0, 0, []
         for k in range(3):
             y = y0 + k
             if y > last: break
@@ -123,9 +125,12 @@ def rookies(cache, S, last):
             if g is not None and y in g.index:
                 r = g.loc[y]; r = r.iloc[0] if isinstance(r, pd.DataFrame) else r
                 v3 += r.vorp; best = min(best, r['rank']); ranks.append(int(r['rank']))
-                hit |= r['rank'] <= START[p.pos]; stars += int(r['rank'] <= STAR[p.pos])
+                hit |= r['rank'] <= START[p.pos]
             else: ranks.append(None)
-        o.update(seen=seen, vorp3=round(v3, 1), best_rank=int(best) if best < 999 else None, hit=int(hit), star=int(stars >= 2), comet=int(stars == 1), ranks=ranks)  # a star does it twice in three years, a comet once
+        two = sorted(x for x in ranks if x is not None)[:2]
+        peaked = bool(two) and two[0] <= STAR[p.pos]              # one star-level season
+        star = peaked and len(two) > 1 and two[1] <= NEAR[p.pos]  # backed by a second starter-level season
+        o.update(seen=seen, vorp3=round(v3, 1), best_rank=int(best) if best < 999 else None, hit=int(hit), star=int(star), comet=int(peaked and not star), ranks=ranks)
         rows.append(o)
     D = P[['gsis_id', 'display_name', 'pos', 'rookie_season', 'birth_date', 'height', 'weight', 'college_name', 'draft_round', 'draft_pick', 'draft_team', 'espn_id', 'pfr_id']].merge(pd.DataFrame(rows), on='gsis_id')
     D = D.rename(columns={'display_name': 'name', 'rookie_season': 'cls'})
@@ -307,7 +312,7 @@ def main():
     out = dict(at=datetime.datetime.utcnow().isoformat(timespec='seconds') + 'Z', format='12 teams, 4 rounds, one quarterback', scoring='PPR, TE +0.5 a catch, 6-point passing TDs',
                seasonThrough=last, complete=complete, trainMax=train_max, classes=[int(c) for c in sorted(keep.cls.unique())], realAdp=[int(c) for c in real],
                drafts={str(int(c)): int(A[A.cls == c].drafts.max()) for c in real}, draftsKept=n_drafts,
-               start=START, star=STAR, base=base, patterns=patterns, backtest=backtest,
+               start=START, star=STAR, near=NEAR, base=base, patterns=patterns, backtest=backtest,
                model=dict(cap=CAP, nudges=[dict(pos=k.split(':')[0], key=k.split(':')[1], perSd=float(v)) for k, v in coefs.items() if ':' in k], tilt={k[2:]: float(v) for k, v in coefs.items() if k.startswith('is')}),
                players=players)
     os.makedirs(a.out, exist_ok=True)
