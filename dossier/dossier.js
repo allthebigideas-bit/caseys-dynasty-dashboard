@@ -5,7 +5,7 @@ import { downloadPoster, drawMockDraft, downloadCanvas, drawLedger, drawCardPost
 import { createSync, NEED_TEAM } from '../lib/sync.js';
 import { networkSleeper } from '../lib/sleeper-port.js';
 import { buildModel, liveSeason, roundName, ordinal, dateStr, fmtK, dur } from '../lib/intel.js';
-import { ktcVerdict, fcAdjustment, letterGrade, gainPct } from '../lib/ktcmath.js';
+import { tradeVerdict, rosterShare, rosterP, ROSTER_P, TRADE_MATHS, fcAdjustment, letterGrade, gainPct } from '../lib/ktcmath.js';
 import { playerValue, withKtcSource, KTC_SOURCES } from '../lib/values.js';
 import { scoreLine, starterSlots, bestLineup, flexFilters, posMatches } from '../lib/startsit.js';
 import { DEFAULT_PLAN } from '../lib/engine.js';
@@ -195,7 +195,7 @@ async function rebuild() {
     playoffLive: S.gd.playoffLive || null,
     book: S.book, dict: S.dict, fpBySid: S.aux.fpBySid || {}, proj: S.aux.proj || {}, sidToFp: S.aux.sidToFp || {},
     snaps: S.snaps, valueHistory: S.vhist, hist: S.hist, vot: S.vot, prod: S.prod, managerNotes: S.notes,
-    prefs: { pickLocks: S.cfg.pickLocks || {}, strategy: S.cfg.strategy, draftOrder: draftOrderRule(), shop: S.cfg.shop || null, pickDiscount: S.cfg.pickDiscount != null ? S.cfg.pickDiscount : 0.15, youthBias: S.cfg.youthBias != null ? S.cfg.youthBias : 1, lastSeen: S.prevSeen },
+    prefs: { pickLocks: S.cfg.pickLocks || {}, strategy: S.cfg.strategy, draftOrder: draftOrderRule(), tradeMath: tradeMath(), shop: S.cfg.shop || null, pickDiscount: S.cfg.pickDiscount != null ? S.cfg.pickDiscount : 0.15, youthBias: S.cfg.youthBias != null ? S.cfg.youthBias : 1, lastSeen: S.prevSeen },
   });
   try {
     S.model = buildModel(S.raw, ctx());
@@ -1632,7 +1632,7 @@ function viewWeekFinder() {
         // Find returns worth at least +minGain to you by KTC (with the uneven-deal adjustment), without going silly.
         const best = [];
         const tryGet = (get) => {
-          const vd = ktcVerdict(get.map((a) => a.v), [give.v], S.book.ktcTop);
+          const vd = tradeVerdict(get.map((a) => a.v), [give.v], S.book.ktcTop, tradeMath());
           const ratio = vd.total1 / Math.max(1, vd.total2) - 1;
           if (ratio >= minGain && ratio <= minGain + 0.25) best.push({ get, ratio, vd }); // ask enough, but stay believable
         };
@@ -1656,12 +1656,12 @@ function viewWeekFinder() {
       <ul class="tl">${holes.map(holeLine).join('')}</ul>
       ${ideas.length ? ideas.map((i) => `<div class="sides" style="margin-top:10px">
         <div class="tside"><div class="hd"><b>You give</b><span class="grades">KTC ${k(i.vd.total2)}</span></div>${assetMini(i.give)}<div class="tot"><span>Fills his ${esc(i.hole.pos)} hole: ${i.give.wk.toFixed(1)} projected vs ${i.hole.fillPts.toFixed(1)}</span></div></div>
-        <div class="tside"><div class="hd"><b>You ask for</b><span class="grades">KTC ${k(i.vd.total1)} ${grade(letterGrade(i.vd.total1, i.vd.total2))}</span></div>${i.get.map(assetMini).join('')}<div class="tot"><span><b class="up">+${Math.round(i.ratio * 100)}%</b> KTC value for you${i.vd.adj1 ? ` (incl. ${k(i.vd.adj1)} adj.)` : ''}</span><button class="btn sm" data-action="weekLab" data-rid="${t.rid}" data-give="${esc(i.give.key)}" data-get="${esc(i.get.map((a) => a.key).join('|'))}">Open in trade lab</button></div></div>
+        <div class="tside"><div class="hd"><b>You ask for</b><span class="grades">KTC ${k(i.vd.total1)} ${grade(letterGrade(i.vd.total1, i.vd.total2))}</span></div>${i.get.map(assetMini).join('')}<div class="tot"><span><b class="up">+${Math.round(i.ratio * 100)}%</b> KTC value for you${adjText(i.vd.adj1, i.vd.method, true) ? ` (${adjText(i.vd.adj1, i.vd.method, true).trim()})` : ''}</span><button class="btn sm" data-action="weekLab" data-rid="${t.rid}" data-give="${esc(i.give.key)}" data-get="${esc(i.get.map((a) => a.key).join('|'))}">Open in trade lab</button></div></div>
       </div>`).join('') : `<p class="muted small" style="margin:8px 0 0">${myCands.some((a) => holes.some((h) => h.pos === a.pos)) ? `None of your spare ${holes.map((h) => h.pos).join('/')}s gets you +${Math.round(minGain * 100)}% from his roster.` : `You don't have a spare ${holes.map((h) => h.pos).join(' or ')} who'd start for him this week.`}</p>`}
     </div>`).join('');
   const spare = myCands.filter((a) => a.wk >= REPLACEMENT[a.pos] * 0.8).sort((a, b) => b.wk - a.wk);
   return `<div class="card"><div class="sec-h"><h3 style="margin:0">This week's trade finder (week ${ctx.week})</h3><div class="row"><label class="row small muted"><input type="checkbox" data-wk="starters" ${S.ui.wk.starters ? 'checked' : ''}> Include my own starters</label><label class="f" style="flex-direction:row;align-items:center;gap:8px">Ask for at least <select data-wk="min">${[0.05, 0.1, 0.15, 0.2, 0.25].map((v) => `<option value="${v}" ${Math.abs(minGain - v) < 0.001 ? 'selected' : ''}>+${Math.round(v * 100)}% KTC</option>`).join('')}</select></label></div></div>
-    <p class="lede">Teams with a hole in this week's lineup because of byes or injuries (Out, IR, Doubtful), weakest and most motivated first: contenders with a hole will pay more. For each hole, it offers one of your players who'd start for him this week but isn't in your own best lineup, and finds what to ask for so you get at least +${Math.round(minGain * 100)}% KTC value (including KTC's adjustment). It leaves your own starters out unless you tick "Include my own starters". Managers your notes say to avoid are left out.${hasProj ? '' : ' <b>This week\'s projections haven\'t loaded; sync first.</b>'}</p>
+    <p class="lede">Teams with a hole in this week's lineup because of byes or injuries (Out, IR, Doubtful), weakest and most motivated first: contenders with a hole will pay more. For each hole, it offers one of your players who'd start for him this week but isn't in your own best lineup, and finds what to ask for so you get at least +${Math.round(minGain * 100)}% KTC value (using ${mathHow()}). It leaves your own starters out unless you tick "Include my own starters". Managers your notes say to avoid are left out.${hasProj ? '' : ' <b>This week\'s projections haven\'t loaded; sync first.</b>'}</p>
     ${spare.length ? `<p class="small muted">Players you could offer this week: ${spare.map((a) => `${esc(a.name)} (${esc(a.pos)}, ${a.wk.toFixed(1)})`).join(', ')}</p>` : '<p class="small muted">You have no spare starters this week: everyone useful is in your own lineup.</p>'}
     ${cards || '<p class="muted">No team has a bye or injury hole this week.</p>'}</div>`;
 }
@@ -1987,7 +1987,7 @@ function viewIncoming() {
       <div class="card tile">${icon('flag')}<div class="num">${pct(share((v) => v > 0.3))}</div><div class="lab">Lowballs (asking over +30%) · ${pct(share((v) => v <= 0.1))} within +10% of fair</div></div>
     </div>
     <div class="card"><h3>Offers to you</h3>
-      <p class="lede">Every offer another manager has sent you this season. "Ask" is how much more KTC value he'd receive than he'd give, at the time (including KTC's adjustment for uneven deals): +25% means he asked for a quarter more than he offered; negative means the offer leaned your way. Check a row against the full card (▸) if a number looks off.</p>
+      <p class="lede">Every offer another manager has sent you this season. "Ask" is how much more KTC value he'd receive than he'd give, at the time (using ${mathHow()}): +25% means he asked for a quarter more than he offered; negative means the offer leaned your way. Check a row against the full card (▸) if a number looks off.</p>
       <div class="row" style="margin-bottom:10px">
         <label class="f">Manager${mgrSel}</label>
         <label class="f">From<input type="date" data-inc="from" value="${esc(f.from)}"></label>
@@ -2014,6 +2014,34 @@ function mockHistory() {
   if (!d || !Array.isArray(d.players)) return null;
   if (w.histFor !== d) { w.hist = draftHistory(d.players, { picks: 48 }); w.histFor = d; }
   return w.hist;
+}
+
+// Which trade maths the Trade lab, offers and trade finders use (lib/ktcmath.js): KTC's package
+// adjustment, the roster-spot maths (several pieces count for less than their sum), or the plain sum.
+function tradeMath() { return { method: TRADE_MATHS.includes(S.cfg.tradeMath) ? S.cfg.tradeMath : 'ktc', p: rosterP(S.cfg.rosterP) }; }
+const MATH_LABELS = [['ktc', 'KTC adjustment'], ['roster', 'Roster spots'], ['sum', 'Plain sum']];
+const ROSTER_STRENGTHS = [1.25, 1.4, ROSTER_P, 1.7, 2];
+const sharePct = (n, p) => Math.round(rosterShare(n, p) * 100);
+// One line on how the picked maths totals a side, for the notes under offers and finders.
+function mathHow(math = tradeMath()) {
+  if (math.method === 'roster') return `the roster-spot maths (a side with several pieces counts for less than its sum: 2 equal pieces count as ${sharePct(2, math.p)}%, 4 as ${sharePct(4, math.p)}%)`;
+  if (math.method === 'sum') return 'the plain sum of each side, with no adjustment';
+  return "KTC's adjustment for uneven deals";
+}
+// "incl. 1.2k KTC adj." under a side's total, in the words of the maths that graded it.
+function adjText(adj, method, short = false) {
+  if (!adj || Math.abs(adj) < 1) return '';
+  if (method === 'roster') return ` after ${k(Math.abs(adj))} off for roster spots`;
+  return short ? ` incl. ${k(adj)} adj.` : ` incl. ${k(adj)} KTC adj.`;
+}
+function mathBar() {
+  const math = tradeMath();
+  const seg = MATH_LABELS.map(([v, l]) => `<button class="${v === math.method ? 'on' : ''}" data-action="tradeMath" data-v="${v}" aria-pressed="${v === math.method}">${esc(l)}</button>`).join('');
+  const strength = math.method === 'roster' ? `<label class="row" style="gap:8px"><span class="muted small">How hard</span><select class="sel" data-rosterp="1">${ROSTER_STRENGTHS.map((p) => `<option value="${p}"${Math.abs(p - math.p) < 0.001 ? ' selected' : ''}>${p === ROSTER_P ? 'Standard' : p < ROSTER_P ? (p === ROSTER_STRENGTHS[0] ? 'Light' : 'Mild') : (p === 2 ? 'Heavy' : 'Firm')}: 4-for-1 counts ${sharePct(4, p)}%</option>`).join('')}</select></label>` : '';
+  const what = math.method === 'roster' ? `Each side is totalled so that several pieces count for less than their sum, because each one takes a roster spot and only so many can start. One piece keeps its full value; 2 equal pieces count as ${sharePct(2, math.p)}% of their sum, 3 as ${sharePct(3, math.p)}%, 4 as ${sharePct(4, math.p)}%.`
+    : math.method === 'sum' ? 'Each side is the plain sum of its pieces: four 2,500 players equal one 10,000 player.'
+      : 'Each side is its sum plus KTC\'s bonus for the side getting the best player. This is what KeepTradeCut\'s own calculator shows.';
+  return `<div class="card mathbar"><div class="tr-bar" style="margin:0"><span class="row" style="gap:8px"><span class="muted small">Trade maths</span><span class="tseg2">${seg}</span></span>${strength}</div><p class="faint small" style="margin:8px 0 0">${what} Applies to Trade lab, offers and the trade finders. League trades and trade trees stay on KTC's adjustment.</p></div>`;
 }
 
 // How the rookie draft is ordered. The league constitution's rule (lib/rules.js) unless the
@@ -2500,7 +2528,7 @@ function tradeCard(nt) {
       <div class="hd">${teamAvatar(team(r))}<b>${team(r) ? `<a href="#manager/${r}">${esc(nm(r))}</a>` : esc(nm(r))}</b> <span class="muted small">gets</span>
         <span class="grades">${g ? `<span class="gl">${nt.then ? 'at trade' : 'grade'}</span>${grade(g.grade, nt.then ? 'Grade with values at the time of the trade' : 'Grade with today\'s values')}` : ''}${nt.then && n && nt.then !== nt.now ? `<span class="gl">today</span>${grade(n.grade, 'Grade with today\'s values (hindsight)')}` : ''}</span></div>
       ${items.length ? items.map((a) => assetRow(a, nt)).join('') : nt.unparsedPicks && nt.unparsedPicks.length ? `<div class="down small">Draft picks we couldn't read: ${esc(nt.unparsedPicks.join(' | '))}. Please send this line to fix the parser.</div>` : '<div class="muted small">nothing</div>'}${s.faabIn ? `<div class="muted small">+ $${s.faabIn} FAAB</div>` : ''}
-      <div class="tot"><span>${g ? `${nt.then ? 'At trade' : 'Value'} <b>${k(g.got)}</b>${g.adj ? ` incl. ${k(g.adj)} KTC adj.` : ''}` : ''}</span><span>${n && nt.then && nt.then !== nt.now ? `Today <b>${k(n.got)}</b>${n.adj ? ` incl. ${k(n.adj)} adj.` : ''}` : ''}${tr && tr.branches ? ` · tree <b>${k(tr.total)}</b>` : ''}</span></div>
+      <div class="tot"><span>${g ? `${nt.then ? 'At trade' : 'Value'} <b>${k(g.got)}</b>${adjText(g.adj, (nt.deal || {}).math)}` : ''}</span><span>${n && nt.then && nt.then !== nt.now ? `Today <b>${k(n.got)}</b>${adjText(n.adj, (nt.now || {}).math, true)}` : ''}${tr && tr.branches ? ` · tree <b>${k(tr.total)}</b>` : ''}</span></div>
       ${nt.pts && nt.pts[r] && (nt.pts[r].gained || nt.pts[r].lost) ? `<div class="small" style="margin-top:4px"><span class="muted">Starter points since:</span> <span class="up">+${nt.pts[r].gained}</span> from players received, <span class="down">−${nt.pts[r].lost}</span> by players sent away · net <b class="${nt.pts[r].net > 0 ? 'up' : nt.pts[r].net < 0 ? 'down' : ''}">${nt.pts[r].net > 0 ? '+' : ''}${nt.pts[r].net}</b></div>` : ''}
     </div>`;
   }).join('');
@@ -2605,7 +2633,7 @@ function dealTabs(t) {
     <div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:10px">${tabs}</div>
     <div class="facts">${facts}</div>
     ${topAsk.length ? `<p class="small muted" style="margin-top:8px">He keeps asking for: ${topAsk.map(([sid, n]) => `${esc(P(sid).name)} (${n}×)`).join(', ')}.</p>` : ''}
-    <p class="faint small" style="margin-top:8px">Value balance is your share of the deal's value by KTC (with the uneven-deal adjustment): +10% means you'd get 10% more than you give.</p>
+    <p class="faint small" style="margin-top:8px">Value balance is your share of the deal's value by KTC values (using ${mathHow()}): +10% means you'd get 10% more than you give.</p>
     ${list.length ? list.map((o) => tradeCard(o)).join('') : '<p class="muted">None.</p>'}`;
 }
 
@@ -2703,16 +2731,20 @@ function viewTrades(sub) {
   const subs = [['ledger', 'League trades'], ['offers', `My offers${m.pending.length ? ` (${m.pending.length})` : ''}`], ['worst', 'Worst offers'], ['incoming', 'Offers to you'], ['lab', 'Trade lab'], ['finder', 'Trade finder'], ['week', 'This week']];
   const nav = `<nav class="subtabs">${subs.map(([id, l]) => `<a href="#trades/${id}" class="${id === sub ? 'on' : ''}">${esc(l)}</a>`).join('')}</nav>`;
   const scaleNote = '<p class="lede">Grades use each side\'s share of the combined value, with KTC\'s value adjustment for uneven deals. Within ±5% is a fair B. A+ and F are for blowouts (one side getting more than twice as much). "At trade" grades use values from the week of the trade (KTC itself for trades under 10 days old); "today" is hindsight with today\'s KTC values. KTC adds a bonus to the side that receives the best single player, so when two players swap places in value the grades can flip.</p>';
+  const offersNote = `<p class="lede">Grades use each side's share of the combined value, using ${mathHow()}. Within ±5% is a fair B. A+ and F are for blowouts (one side getting more than twice as much). "At trade" grades use values from the week of the offer; "today" is hindsight with today's KTC values.</p>`;
   if (sub === 'offers') {
     const note = S.raw.gql && !S.raw.gql.ok ? `<div class="notice">${esc(S.raw.gql.error || 'Offers could not be read.')}</div>` : '';
-    return nav + offersNotice() + myOffersOverview(m) + `<div class="card"><h3>Every offer</h3>${scaleNote}${m.offers.length ? m.offers.map(tradeCard).join('') : '<p class="muted">No offers on record.</p>'}</div>`;
+    return nav + mathBar() + offersNotice() + myOffersOverview(m) + `<div class="card"><h3>Every offer</h3>${offersNote}${m.offers.length ? m.offers.map(tradeCard).join('') : '<p class="muted">No offers on record.</p>'}</div>`;
   }
-  if (sub === 'lab') return nav + viewLab();
-  if (sub === 'incoming') return nav + viewIncoming();
-  if (sub === 'worst') return nav + offersNotice() + viewWorstOffers();
-  if (sub === 'week') return nav + viewWeekFinder();
+  if (sub === 'lab') return nav + mathBar() + viewLab();
+  if (sub === 'incoming') return nav + mathBar() + viewIncoming();
+  if (sub === 'worst') return nav + mathBar() + offersNotice() + viewWorstOffers();
+  if (sub === 'week') return nav + mathBar() + viewWeekFinder();
   if (sub === 'finder') {
     const o = m.finderOpts || {};
+    const fm = tradeMath().method;
+    const finderTitle = fm === 'ktc' ? "Includes KTC's adjustment for the side giving fewer, better pieces" : fm === 'roster' ? 'After the roster-spot maths: several pieces count for less than their sum' : 'The plain sum of the pieces';
+    const finderWith = fm === 'ktc' ? ' with adj.' : fm === 'roster' ? ' after roster spots' : '';
     const me = team(m.me);
     const shopOpts = me.assets.filter((a) => VALUE_POS.includes(a.pos) && a.v >= 500).sort((a, b) => b.v - a.v);
     const assetLine = (a, mineSide) => {
@@ -2724,8 +2756,8 @@ function viewTrades(sub) {
     const stratSel = `<select data-finder="strategy">${[['auto', `Automatic (${m.myStrategy})`], ['rebuild', 'Rebuild: picks and youth'], ['contend', 'Contend: proven starters']].map(([v, l]) => `<option value="${v}" ${(S.cfg.strategy || 'auto') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
     const shopSel = `<select data-finder="shop"><option value="">Any of my players</option>${shopOpts.map((a) => `<option value="${esc(a.id)}" ${o.shop === a.id ? 'selected' : ''}>${esc(a.name)} (${esc(a.pos)}, ${k(a.v)})</option>`).join('')}</select>`;
     const discSel = `<select data-finder="pickDiscount">${[0, 0.1, 0.15, 0.2, 0.25, 0.3].map((v) => `<option value="${v}" ${Math.abs(o.pickDiscount - v) < 0.001 ? 'selected' : ''}>${v ? `${Math.round(v * 100)}% below KTC` : 'Same as KTC'}</option>`).join('')}</select>`;
-    return nav + `<div class="card"><h3>Trade finder</h3>
-      <p class="lede">Each package has to pass two tests: <b>KTC calls it fair</b> (so he might accept), and <b>it's good for you by your own valuation</b>. Your valuation: draft picks count ${Math.round(o.pickDiscount * 100)}% below KTC${o.oneQB ? ', a QB you don\'t need counts about half (1QB league)' : ''}${o.strategy === 'rebuild' ? ', older players count 25% less, and returns lean toward picks and players under each position\'s age cutoff' : ', and returns lean toward players who\'d start for you'}, and positions you need (${esc(me.needs.join(', ') || 'none')}) count 10% more.</p>
+    return nav + mathBar() + `<div class="card"><h3>Trade finder</h3>
+      <p class="lede">Each package has to pass two tests: <b>${fm === 'ktc' ? 'KTC calls it fair' : fm === 'roster' ? 'it is fair once roster spots are counted' : 'the plain sums are close'}</b> (so he might accept), and <b>it's good for you by your own valuation</b>. Your valuation: draft picks count ${Math.round(o.pickDiscount * 100)}% below KTC${o.oneQB ? ', a QB you don\'t need counts about half (1QB league)' : ''}${o.strategy === 'rebuild' ? ', older players count 25% less, and returns lean toward picks and players under each position\'s age cutoff' : ', and returns lean toward players who\'d start for you'}, and positions you need (${esc(me.needs.join(', ') || 'none')}) count 10% more.</p>
       <div class="row" style="margin-bottom:12px">
         <label class="f">Shop a player${shopSel}</label>
         <label class="f">Strategy${stratSel}</label>
@@ -2736,8 +2768,8 @@ function viewTrades(sub) {
       ${m.finderSkipped.length ? `<div class="notice info judge">Skipped because of your notes: ${m.finderSkipped.map(tlink).join(', ')}.</div>` : ''}
       ${m.finder.length ? m.finder.map((f) => `<div class="trade"><div class="meta">${teamAvatar(team(f.rid))}<b style="color:var(--text)">${tlink(f.rid)}</b>${posture(team(f.rid))}${team(f.rid).needs.length ? `<span>needs ${esc(team(f.rid).needs.join(', '))}</span>` : ''}</div>
         ${f.ideas.map((i) => `<div class="sides" style="margin-bottom:10px">
-          <div class="tside"><div class="hd"><b>You give</b><span class="grades" title="Includes KTC's adjustment for the side giving fewer, better pieces">KTC ${k(i.theirs)} with adj.</span></div>${i.give.map((a) => assetLine(a, true)).join('')}<div class="tot"><span>To you: ${k(i.myCost)}</span></div></div>
-          <div class="tside"><div class="hd"><b>You get</b><span class="grades" title="Includes KTC's adjustment for the side giving fewer, better pieces">KTC ${k(i.mine)} with adj. ${grade(letterGrade(i.mine, i.theirs))}</span></div>${i.get.map((a) => assetLine(a, false)).join('')}<div class="tot"><span>To you: ${k(i.myGet)} · <b class="up">${signPct(i.myGain)}</b> by your valuation</span><span>KTC ${signPct(i.ktcGain)}${i.fair ? ' · fair' : ''}</span></div></div>
+          <div class="tside"><div class="hd"><b>You give</b><span class="grades" title="${esc(finderTitle)}">KTC ${k(i.theirs)}${finderWith}</span></div>${i.give.map((a) => assetLine(a, true)).join('')}<div class="tot"><span>To you: ${k(i.myCost)}</span></div></div>
+          <div class="tside"><div class="hd"><b>You get</b><span class="grades" title="${esc(finderTitle)}">KTC ${k(i.mine)}${finderWith} ${grade(letterGrade(i.mine, i.theirs))}</span></div>${i.get.map((a) => assetLine(a, false)).join('')}<div class="tot"><span>To you: ${k(i.myGet)} · <b class="up">${signPct(i.myGain)}</b> by your valuation</span><span>KTC ${signPct(i.ktcGain)}${i.fair ? ' · fair' : ''}</span></div></div>
         </div>${i.cuffNotes && i.cuffNotes.length ? `<div class="cuffnote">🔗 ${esc(i.cuffNotes.join(' · '))}</div>` : ''}`).join('')}</div>`).join('') : `<p class="muted">No packages pass both tests right now.${o.shop ? ' Try adding a lower pick discount, or a different player.' : ''}</p>`}</div>`;
   }
   return nav + leagueTradesHtml(scaleNote);
@@ -2757,7 +2789,7 @@ function fcValue(a) {
 }
 function labSummary(m, A, B, sentA, sentB) {
   // sentA = what A gives (B receives); sentB = what B gives (A receives)
-  const vd = ktcVerdict(sentB.map((a) => a.v), sentA.map((a) => a.v), S.book.ktcTop);
+  const vd = tradeVerdict(sentB.map((a) => a.v), sentA.map((a) => a.v), S.book.ktcTop, tradeMath());
   const fa = sentB.map(fcValue), fb = sentA.map(fcValue);
   const [fa1, fb1] = fcAdjustment(fa, fb);
   const fcA = fa.reduce((s2, v) => s2 + v, 0) + fa1, fcB = fb.reduce((s2, v) => s2 + v, 0) + fb1;
@@ -2810,7 +2842,7 @@ function viewLab() {
       return `<div class="tside">
         <div class="hd">${teamAvatar(team(rid))}<b>${esc(tname(rid))}</b> <span class="muted small">receives</span><span class="grades">${g ? grade(g) : ''}</span></div>
         ${gets.length ? gets.map(assetLine).join('') : '<div class="empty" style="padding:10px">Nothing yet</div>'}
-        <div class="tot"><span>Players and picks <b>${k(raw)}</b>${adj ? ` + KTC adj. <b>${k(adj)}</b>` : ''}</span><span>KTC total <b>${k(tot)}</b>${vd ? ` · FC ${k(fcTot)}` : ''}</span></div>
+        <div class="tot"><span>Players and picks <b>${k(raw)}</b>${adj > 0 ? ` + KTC adj. <b>${k(adj)}</b>` : adj < 0 ? ` − roster spots <b>${k(-adj)}</b>` : ''}</span><span>${vd && vd.method === 'roster' ? 'Counts as' : 'KTC total'} <b>${k(tot)}</b>${vd ? ` · FC ${k(fcTot)}` : ''}</span></div>
         ${notes.length ? `<ul class="tl" style="margin-top:8px">${notes.map((n) => `<li class="t-${n.dir}">${esc(n.text)}</li>`).join('')}</ul>` : ''}
       </div>`;
     };
@@ -2823,14 +2855,14 @@ function viewLab() {
       const close = pool.map((a) => ({ a, d: Math.abs(a.v - gap) })).sort((x, y) => x.d - y.d).slice(0, 4).map((x) => x.a);
       if (close.length) balance = `<div class="balance"><span class="muted small">To even it up, ${esc(tname(ahead))} could add about ${k(gap)}:</span> ${close.map((a) => `<button class="chip" data-action="labAdd" data-key="${esc(a.key)}">+ ${esc(a.name)} <span class="faint">${k(a.v)}</span></button>`).join('')}</div>`;
     }
-    const verdict = vd ? `<p class="verdict"><b>${vd.fair ? 'KTC calls it fair.' : `${esc(tname(vd.total1 > vd.total2 ? A : B))} comes out ahead by ${k(Math.abs(vd.total1 - vd.total2))}: he gets ${Math.round((Math.max(vd.total1, vd.total2) / Math.max(1, Math.min(vd.total1, vd.total2)) - 1) * 100)}% more value than he gives.`}</b> <span class="muted">FantasyCalc: ${k(fcA)} vs ${k(fcB)}, ${signPct(gainPct(fcA, fcB))} for ${esc(tname(A))}${Math.sign(gainPct(fcA, fcB)) !== Math.sign(vd.total1 - vd.total2) && Math.abs(gainPct(fcA, fcB)) > 0.03 ? ' — the two sites disagree on who wins' : ''}.</span></p>` : '<p class="muted">Add something to both sides to grade it.</p>';
+    const verdict = vd ? `<p class="verdict"><b>${vd.fair ? (vd.method === 'ktc' ? 'KTC calls it fair.' : vd.method === 'roster' ? 'Fair once roster spots are counted.' : 'Fair by the plain sum.') : `${esc(tname(vd.total1 > vd.total2 ? A : B))} comes out ahead by ${k(Math.abs(vd.total1 - vd.total2))}: he gets ${Math.round((Math.max(vd.total1, vd.total2) / Math.max(1, Math.min(vd.total1, vd.total2)) - 1) * 100)}% more value than he gives.`}</b> <span class="muted">FantasyCalc: ${k(fcA)} vs ${k(fcB)}, ${signPct(gainPct(fcA, fcB))} for ${esc(tname(A))}${Math.sign(gainPct(fcA, fcB)) !== Math.sign(vd.total1 - vd.total2) && Math.abs(gainPct(fcA, fcB)) > 0.03 ? ' — the two sites disagree on who wins' : ''}.</span></p>` : '<p class="muted">Add something to both sides to grade it.</p>';
     deal = `${vd ? `<div class="splitbar"><i style="width:${(totA / sumT * 100).toFixed(1)}%"></i><i style="width:${(totB / sumT * 100).toFixed(1)}%"></i></div><div class="splitlab"><span>${esc(tname(A))} ${Math.round(totA / sumT * 100)}%</span><span>${esc(tname(B))} ${Math.round(totB / sumT * 100)}%</span></div>` : ''}
       <div class="sides">${side(A, sentB, sentA, totA, rawA, vd ? vd.adj1 : 0, fcA, 'A')}${side(B, sentA, sentB, totB, rawB, vd ? vd.adj2 : 0, fcB, 'B')}</div>
       ${verdict}${balance}
       <div class="row" style="margin-top:10px"><button class="btn sm" data-action="labCopy">Copy as text</button><button class="btn sm" data-action="labSwap">Swap sides</button><button class="btn sm" data-action="labClear">Clear</button></div>`;
   }
 
-  return `<div class="card lab-deal"><div class="sec-h"><h3 style="margin:0">Trade lab</h3><span class="muted small">KTC ${S.book.fmt && S.book.fmt.superflex ? 'Superflex' : '1QB'}${S.book.fmt && S.book.fmt.ktcTier ? ', TE+' : ''}, with KTC's adjustment for uneven deals</span></div>${deal}</div>
+  return `<div class="card lab-deal"><div class="sec-h"><h3 style="margin:0">Trade lab</h3><span class="muted small">KTC ${S.book.fmt && S.book.fmt.superflex ? 'Superflex' : '1QB'}${S.book.fmt && S.book.fmt.ktcTier ? ', TE+' : ''}, ${esc(tradeMath().method === 'ktc' ? "with KTC's adjustment for uneven deals" : tradeMath().method === 'roster' ? 'with the roster-spot maths' : 'plain sum')}</span></div>${deal}</div>
     <div class="two" style="margin-top:16px;align-items:start">
       ${[['a', A], ['b', B]].map(([key, rid]) => `<div class="card"><label class="f">${key === 'a' ? 'Team A' : 'Team B'} <select data-labteam="${key}">${opt(rid)}</select></label>
         <input type="search" class="labq" data-labfilter="${key}" placeholder="Filter by name or position" style="margin:8px 0">
@@ -5450,6 +5482,7 @@ const actions = {
   seasonSort(el) { const key = el.dataset.key; const st = S.ui.season; if (st.key === key) st.dir = -st.dir; else { st.key = key; st.dir = ['name', 'standing', 'avgSeed', 'pa', 'sos'].includes(key) ? 1 : -1; } render(); },
   toggleHistory() { S.ui.history = !S.ui.history; render(); },
   tradeMeasure(el) { S.ui.tradeMeasure = el.dataset.v; render(); },
+  async tradeMath(el) { if (!TRADE_MATHS.includes(el.dataset.v)) return; S.cfg = await sync.saveSettings({ tradeMath: el.dataset.v }); await rebuild(); render(); },
   tradeOrder(el) { S.ui.tradeOrder = el.dataset.v; render(); },
   tradeJump(el) { const d = document.getElementById(`tx-${el.dataset.id}`); if (d) { d.scrollIntoView({ behavior: 'smooth', block: 'center' }); d.classList.add('tr-flash'); setTimeout(() => d.classList.remove('tr-flash'), 1600); } },
   labClear() { S.lab.picked.clear(); render(); },
@@ -5700,6 +5733,7 @@ document.addEventListener('change', async (e) => {
     return;
   }
   if (el.dataset.draftteam) { S.ui.draftRid = Number(el.value); S.ui.mockHi = null; render(); return; }
+  if (el.dataset.rosterp) { S.cfg = await sync.saveSettings({ rosterP: rosterP(el.value) }); await rebuild(); render(); return; }
   if (el.dataset.mockhi) { S.ui.mockHi = el.value; return; } // only the export reads it: no redraw needed
   if (el.dataset.votteam) { S.ui.vot.detail = { ...S.ui.vot.detail, rid: Number(el.value) }; location.hash = `#ledger/${el.value}`; return; }
   if (el.dataset.pick === 'league') {
