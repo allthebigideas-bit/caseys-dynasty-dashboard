@@ -1726,3 +1726,22 @@ table.t tr.total td { border-top: 2px solid var(--line-2); font-weight: 700; }
 /* Trade maths toggle */
 .mathbar { margin-bottom: 16px; padding: 12px 16px; }
 .mathbar .sel { min-height: 32px; }
+
+/* Draft lab report appendix: one class per page */
+.rp-rh.ap { grid-template-columns: 1fr 36px 44px; }
+.rp-pick.ap { grid-template-columns: 30px auto minmax(0, 1fr) 36px 44px; }
+.rp-out { text-align: right; font-weight: 750; font-size: .9em; letter-spacing: .02em; }
+.rp-out.star { color: var(--gold-t, var(--gold)); } .rp-out.hit { color: var(--green); } .rp-out.miss { color: var(--red); } .rp-out.early { color: var(--faint); }
+.rp-apx .rp-list > div { grid-template-columns: auto minmax(0, 1fr) auto 30px; }
+.rp-apx .rp-yr { display: none; }
+@media print {
+  #print-lab .rp-apx .rp-band { height: 66px; }
+  #print-lab .rp-apx .rp-lede { margin-bottom: 6px; }
+  #print-lab .rp-apx .rp-panel { padding: 7px 12px; gap: 4px; }
+  #print-lab .rp-apx .rp-band .pa-title { font-size: 22px; }
+  #print-lab .rp-apx .rp-body { padding-top: 10px; }
+  #print-lab .rp-apx .rp-tile { padding: 6px 12px; }
+  #print-lab .rp-apx .rp-list > div { padding: 2.5px 0; }
+  #print-lab .rp-pick.ap { grid-template-columns: 26px auto minmax(0, 1fr) 32px 38px; padding: 1.5px 10px; }
+  #print-lab .rp-out.star { color: #9a6a00; } #print-lab .rp-out.hit { color: #14783c; } #print-lab .rp-out.miss { color: #b3261e; } #print-lab .rp-out.early { color: #777; }
+}

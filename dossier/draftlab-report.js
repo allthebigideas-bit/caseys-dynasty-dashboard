@@ -76,6 +76,26 @@ export function draftLabReportHtml(d, h) {
   const ART = { 1: 'pa-qb', 2: 'pa-grades flip', 3: 'pa-b3', 4: 'pa-board flip', 5: 'pa-trophy', 6: 'pa-b5' };
   const foot = `<footer class="rp-foot"><span>Draft lab report · ${esc(d.format)}</span><span>${esc(made)}</span></footer>`;
   const page = (n, kicker, title, body) => `<section class="rp-page"><div class="page-art rp-band ${ART[n] || 'pa-b1'}" role="presentation"><div class="pa-txt"><div class="pa-eyebrow">${n} · ${kicker}</div><h2 class="pa-title">${title}</h2></div></div><div class="rp-body">${body}</div>${foot}</section>`;
+  // Appendix: one page per class, the average draft pick by pick with how each pick turned out.
+  const real = new Set(d.realAdp);
+  const OTONE = { Star: 'star', Hit: 'hit', Miss: 'miss', 'Too early': 'early' };
+  const classPage = (cls, i) => {
+    const ps = drafted.filter((p) => p.c === cls).sort((a, x) => a.rk - x.rk);
+    const t = tally(ps), early = cls > d.trainMax;
+    const round = (r) => `<div class="rp-round"><h3 class="rp-rh ap"><span>Round ${r}</span><i>NFL</i><i>Result</i></h3>${ps.filter((p) => Math.ceil(p.rk / 12) === r).map((p) => { const o = outcome(p, d.trainMax)[0]; return `<div class="rp-pick ap"><b class="rp-n">${slot(p.rk)}</b>${posTag(p.p)}<span class="rp-nm"><b>${esc(p.n)}</b></span><span class="rp-rm" title="${p.nfl == null ? 'Not taken in the NFL draft' : 'NFL draft slot'}">${p.nfl == null ? 'UDFA' : nflSlot(p.nfl).replace('NFL ', '')}</span><span class="rp-out ${OTONE[o]}">${o === 'Too early' ? 'Early' : o}</span></div>`; }).join('')}</div>`;
+    const counts = [1, 2, 3, 4].map((r) => ({ label: `Round ${r}`, counts: Object.fromEntries(POS.map((x) => [x, ps.filter((p) => Math.ceil(p.rk / 12) === r && p.p === x).length])) }));
+    const best = d.players.filter((p) => p.c === cls && p.hit).sort((a, x) => x.v - a.v).slice(0, 5);
+    const late = d.players.filter((p) => p.c === cls && p.hit && p.rk > 12).sort((a, x) => x.v - a.v).slice(0, 4);
+    const lede = `${real.has(cls) ? `Where each rookie went on average across ${(d.drafts[cls] || 0).toLocaleString()} one-quarterback Sleeper drafts.` : 'Order estimated from position and NFL draft slot; Sleeper has no drafts this far back.'} ${early ? 'Results are still moving: three seasons not yet played.' : 'Results are final.'}`;
+    return `<section class="rp-page rp-apx"><div class="page-art rp-band ${i % 2 ? 'pa-board flip' : 'pa-board'}" role="presentation"><div class="pa-txt"><div class="pa-eyebrow">Appendix · ${i + 1} of ${years}</div><h2 class="pa-title">The average ${cls} rookie draft</h2></div></div><div class="rp-body">
+      <p class="rp-lede">${lede}</p>
+      <div class="rp-tiles">${tile(t.Star, 'stars', 'lead')}${tile(t.Hit, 'hits short of star')}${tile(t.Miss, 'misses')}${tile(early ? t['Too early'] : pct((t.Star + t.Hit) / (ps.length || 1)), early ? 'too early to call' : 'of the 48 picks hit')}</div>
+      <div class="rp-grid rp-board">${[1, 2, 3, 4].map(round).join('')}</div>
+      <div class="rp-grid">
+        ${panel(7, 'Positions by round', stackRows(counts, POS, COLOR, { rowH: 24, W: 430, L: 62 }))}
+        ${panel(5, early ? 'Best so far' : 'Best of the class', best.length ? hmList(best) : '<p class="rp-cap">No hits yet.</p>', late.length ? `Found after round one: ${late.map((p) => `${esc(p.n)} (${p.rk <= 48 ? slot(p.rk) : 'undrafted'})`).join(', ')}.` : '')}
+      </div></div>${foot}</section>`;
+  };
   const panel = (span, title, body, note = '') => `<div class="rp-panel s${span}">${title ? `<h3 class="rp-pt">${title}</h3>` : ''}${body}${note ? `<p class="rp-cap">${note}</p>` : ''}</div>`;
   const tile = (big, label, tone = '') => `<div class="rp-tile ${tone}"><b>${big}</b><span>${label}</span></div>`;
 
@@ -175,5 +195,6 @@ export function draftLabReportHtml(d, h) {
     ${page(6, 'On the clock', 'Five rules for draft night', `
       <div class="rp-rules">${rules.map(([t, x], i) => `<div class="rp-rule"><div class="rp-fig"><b>${ruleFig[i]}</b><span>${ruleCap[i]}</span></div><div><h3 class="rp-rt"><i>${i + 1}</i>${t}</h3><p class="rp-p">${x}</p></div></div>`).join('')}</div>
       <div class="rp-grid">${panel(12, 'What this report cannot tell you', `<ul class="rp-ul rp-two"><li>${draftsSeen.toLocaleString()} Sleeper drafts back the room's order for ${d.realAdp[0]}–${d.realAdp[d.realAdp.length - 1]}. For ${first}–${d.realAdp[0] - 1} the order is estimated from position and NFL draft slot.</li><li>Classes after ${d.trainMax} have not played three seasons, so their outcomes are still open and they are left out of every hit rate.</li><li>Not in the data: college targets, air yards and routes, scouting grades, injuries, and anything after the study was built on ${esc(made)}.</li></ul>`)}</div>`)}
+    ${d.classes.map(classPage).join('')}
   </div>`;
 }
