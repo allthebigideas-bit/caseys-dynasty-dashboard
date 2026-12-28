@@ -148,3 +148,13 @@ test('model: league trades are graded with the trade maths picked, KTC\'s adjust
   }
   assert.ok(two(roster).some((t) => t.rids.some((r) => t.now[r].adj < 0)), 'some deal has a side with several pieces');
 });
+
+test('model: a traded pick that has been used carries the player it became', async () => {
+  const m = model(await rawFor());
+  const used = m.leagueTrades.flatMap((t) => t.rids.flatMap((r) => t.recv[r])).filter((a) => a.kind === 'pick' && a.became);
+  assert.ok(used.length > 0, 'the fixture has trades of picks since drafted');
+  for (const a of used) {
+    assert.match(a.no, /^\d\.\d\d$/, 'its slot');
+    assert.ok(a.becameName, 'the name the trade pages show in "became ..."');
+  }
+});

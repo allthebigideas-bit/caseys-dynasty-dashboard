@@ -2561,6 +2561,13 @@ function viewRules() {
     <div class="card"><h3>Not in the constitution</h3><p class="lede">The dashboard takes these from the league's Sleeper settings instead.</p><ul class="rules-ul">${RULES.unstated.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>`;
 }
 
+// A pick in a one-line list of what a side got. Once it has been used it names the player it became,
+// in place of whose pick it was: "2026 1.09 (became Gunnar Helm)".
+function pickText(a) {
+  const who = a.became ? (a.becameName || (P(a.became) || {}).name) : '';
+  return who ? `${a.season} ${a.no || a.label} (became ${who})` : a.label;
+}
+
 // League trades: the best and worst sides of any deal, then every trade, newest first or
 // ranked by how lopsided it turned out. One measure drives both (lib/traderank.js).
 const TRADE_MEASURES = [['now', 'Value today'], ['then', 'Value at the trade'], ['pts', 'Starter points since']];
@@ -2572,7 +2579,7 @@ function leagueTradesHtml(scaleNote) {
   const all = S.ui.history ? m.leagueTrades.concat(m.histTrades) : m.leagueTrades;
   const nm = (nt, r) => (team(r) ? tname(r) : (nt.nameOf && nt.nameOf[r]) || tname(r));
   const fig = (v) => (measure === 'pts' ? `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(1)} pts` : `${v > 0 ? '+' : v < 0 ? '−' : ''}${k(Math.abs(v))}`);
-  const what = (nt, rid) => { const it = (nt.recv && nt.recv[rid]) || []; const names = it.map((a) => (a.kind === 'pick' ? a.label : a.name)).filter(Boolean); return names.length ? `${names.slice(0, 3).join(', ')}${names.length > 3 ? ` +${names.length - 3} more` : ''}` : 'nothing'; };
+  const what = (nt, rid) => { const it = (nt.recv && nt.recv[rid]) || []; const names = it.map((a) => (a.kind === 'pick' ? pickText(a) : a.name)).filter(Boolean); return names.length ? `${names.slice(0, 3).join(', ')}${names.length > 3 ? ` +${names.length - 3} more` : ''}` : 'nothing'; };
   const { best, worst, sides } = bestAndWorst(all, measure, 5);
   const row = (s2, i, cls) => {
     const others = s2.nt.rids.filter((r) => r !== s2.rid);
