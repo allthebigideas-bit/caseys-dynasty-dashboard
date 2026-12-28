@@ -9,14 +9,35 @@ export const nflSlot = (n) => (n == null ? 'Undrafted' : `NFL ${Math.ceil(n / 32
 export const mean = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : null);
 export const svgEsc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-// What became of a pick: a star, a hit, a miss, or too early to say (no hit yet and his class
-// hasn't finished three seasons; `settled` is the newest class that has).
+// Star and comet, worked out from each player's season finishes so every page agrees whatever
+// the study file says: a star has two star-level seasons in his first three years (top 5 at QB
+// or TE, top 12 at RB or WR), a comet has exactly one. Both are hits.
+export function tierPlayers(d) {
+  if (d.tiered) return d;
+  for (const p of d.players) {
+    if (!Array.isArray(p.ranks)) { p.comet = p.comet || 0; continue; }
+    const n = p.ranks.filter((r) => r != null && r <= d.star[p.p]).length;
+    p.star = n >= 2 ? 1 : 0;
+    p.comet = n === 1 ? 1 : 0;
+  }
+  d.tiered = true;
+  return d;
+}
+
+// What became of a pick: a star, a comet, a hit, a miss, or too early to say (no hit yet and his
+// class has not played three seasons). Returns [label, pill tone].
+export const OUTCOMES = ['Star', 'Comet', 'Hit', 'Miss', 'Too early'];
+export const OUTCOME_COLOR = { Star: 'var(--gold)', Comet: '#a06bff', Hit: 'var(--green)', Miss: 'var(--red)', 'Too early': 'var(--faint)' };
 export function outcome(p, settled) {
   if (p.star) return ['Star', 'star'];
+  if (p.comet) return ['Comet', 'comet'];
   if (p.hit) return ['Hit', 'good'];
   if (p.c > settled) return ['Too early', 'mid'];
   return ['Miss', 'sell'];
 }
+export function tally(ps, settled) { const c = Object.fromEntries(OUTCOMES.map((o) => [o, 0])); for (const p of ps) c[outcome(p, settled)[0]]++; return c; }
+export const hitsIn = (c) => c.Star + c.Comet + c.Hit;
+export const starLine = (d) => `Star: two top-${d.star.RB} seasons at RB or WR (top ${d.star.QB} at QB or TE) in his first three years. Comet: one such season.`;
 
 // Shares as stacked rows. rows: [{ label, counts: { key: n } }]; keys and colors default to the
 // positions (share of each round's picks by position).

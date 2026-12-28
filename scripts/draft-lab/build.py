@@ -115,7 +115,7 @@ def rookies(cache, S, last):
     rows = []
     for p in P.itertuples():
         g = byp.get(p.gsis_id); y0 = int(p.rookie_season); o = {'gsis_id': p.gsis_id}
-        best, hit, star, v3, seen, ranks = 999, 0, 0, 0.0, 0, []
+        best, hit, stars, v3, seen, ranks = 999, 0, 0, 0.0, 0, []  # stars: star-level seasons so far
         for k in range(3):
             y = y0 + k
             if y > last: break
@@ -123,9 +123,9 @@ def rookies(cache, S, last):
             if g is not None and y in g.index:
                 r = g.loc[y]; r = r.iloc[0] if isinstance(r, pd.DataFrame) else r
                 v3 += r.vorp; best = min(best, r['rank']); ranks.append(int(r['rank']))
-                hit |= r['rank'] <= START[p.pos]; star |= r['rank'] <= STAR[p.pos]
+                hit |= r['rank'] <= START[p.pos]; stars += int(r['rank'] <= STAR[p.pos])
             else: ranks.append(None)
-        o.update(seen=seen, vorp3=round(v3, 1), best_rank=int(best) if best < 999 else None, hit=int(hit), star=int(star), ranks=ranks)
+        o.update(seen=seen, vorp3=round(v3, 1), best_rank=int(best) if best < 999 else None, hit=int(hit), star=int(stars >= 2), comet=int(stars == 1), ranks=ranks)  # a star does it twice in three years, a comet once
         rows.append(o)
     D = P[['gsis_id', 'display_name', 'pos', 'rookie_season', 'birth_date', 'height', 'weight', 'college_name', 'draft_round', 'draft_pick', 'draft_team', 'espn_id', 'pfr_id']].merge(pd.DataFrame(rows), on='gsis_id')
     D = D.rename(columns={'display_name': 'name', 'rookie_season': 'cls'})
@@ -282,7 +282,7 @@ def main():
     T = D[(D.cls >= FIRST_CLASS) & (D.cls <= train_max)].copy()
     T['tier'] = pd.cut(T.pick, [0, 10, 32, 64, 105, 180, 262, 400], labels=['Top 10', 'Picks 11-32', 'Round 2', 'Round 3', 'Rounds 4-5', 'Rounds 6-7', 'Undrafted'])
     def table(x, by):
-        return [dict(label=str(k), n=int(len(g)), hit=round(g.hit.mean(), 3), star=round(g.star.mean(), 3), value=round(g.vorp3.mean(), 1)) for k, g in x.groupby(by, observed=True) if len(g)]
+        return [dict(label=str(k), n=int(len(g)), hit=round(g.hit.mean(), 3), star=round(g.star.mean(), 3), comet=round(g.comet.mean(), 3), value=round(g.vorp3.mean(), 1)) for k, g in x.groupby(by, observed=True) if len(g)]
     base = {pos: table(T[T.pos == pos], 'tier') for pos in POS}
     D12 = ['Top 10', 'Picks 11-32', 'Round 2', 'Round 3']
     def pat(pos, col, bins, labels, tiers, title, note):
@@ -302,7 +302,7 @@ def main():
     n = lambda v, d=1: None if pd.isna(v) else round(float(v), d)
     players = [dict(c=int(r.cls), n=r['name'], p=r.pos, id=None if pd.isna(r.sleeper_id) else r.sleeper_id, nfl=None if r.udfa else int(r.pick), tm=None if pd.isna(r.draft_team) else r.draft_team,
                     adp=n(r.adp), rk=int(r.ark), lo=n(r.lo, 0), hi=n(r.hi, 0), pct=n(r.pct, 2), src=r.src, v=n(r.vorp3), br=None if pd.isna(r.best_rank) else int(r.best_rank), ranks=r.ranks,
-                    hit=int(r.hit), star=int(r.star), seen=int(r.seen), val=n(r.val), mkt=n(r.mkt), mult=n(r['mult'], 2), mr=int(r.mr),
+                    hit=int(r.hit), star=int(r.star), comet=int(r.comet), seen=int(r.seen), val=n(r.val), mkt=n(r.mkt), mult=n(r['mult'], 2), mr=int(r.mr),
                     age=n(r.age), wt=n(r.weight, 0), ht=n(r.height, 0), forty=n(r.forty, 2), cs=n(r.c_seasons, 0), dom=n(r.b_dom, 3), recg=n(r.b_rec_g, 1), ypc=n(r.car_ypc, 1), qbr=n(r.f_qb_rush_g, 1)) for _, r in keep.iterrows()]
     out = dict(at=datetime.datetime.utcnow().isoformat(timespec='seconds') + 'Z', format='12 teams, 4 rounds, one quarterback', scoring='PPR, TE +0.5 a catch, 6-point passing TDs',
                seasonThrough=last, complete=complete, trainMax=train_max, classes=[int(c) for c in sorted(keep.cls.unique())], realAdp=[int(c) for c in real],

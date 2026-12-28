@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { draftLabHtml } from '../dossier/draftlab-view.js';
 
 const player = (c, rk, p, extra = {}) => ({ c, n: `P${c}-${rk}`, p, id: null, nfl: rk, tm: 'AAA', adp: rk, rk, lo: rk, hi: rk + 2, pct: 1, src: c >= 2024 ? 'sleeper' : 'est', v: 0, br: 40, ranks: [40], hit: 0, star: 0, seen: 3, val: 100 - rk, mkt: 90 - rk, mult: 1.1, mr: rk, age: 21, wt: 200, ht: 72, forty: 4.5, cs: 3, dom: 0.2, recg: 2, ypc: 5, qbr: 5, ...extra });
-const players = [2023, 2024].flatMap((c) => Array.from({ length: 48 }, (_, i) => player(c, i + 1, ['QB', 'RB', 'WR', 'TE'][i % 4], i === 0 ? { hit: 1, star: 1, v: 300, br: 1 } : i === 20 ? { hit: 1, v: 120, br: 9 } : {})));
+const players = [2023, 2024].flatMap((c) => Array.from({ length: 48 }, (_, i) => player(c, i + 1, ['QB', 'RB', 'WR', 'TE'][i % 4], i === 0 ? { hit: 1, star: 1, v: 300, br: 1, ranks: [1, 3, 40] } : i === 1 ? { hit: 1, star: 1, v: 200, br: 4, ranks: [36, 4, 22] } : i === 20 ? { hit: 1, v: 120, br: 9, ranks: [9, 40, 40] } : {})));
+// Pick 1 has two star seasons (a star); pick 2 has one and the old study file calls him a star (a comet now); pick 21 is a plain hit.
 const rows = [{ label: 'A', n: 10, hit: 0.5, star: 0.2, value: 50 }];
 const study = {
   format: '12 teams, 4 rounds, one quarterback', scoring: 'PPR', classes: [2023, 2024], realAdp: [2024], drafts: { 2024: 20 }, seasonThrough: 2026, complete: 2025, trainMax: 2023,
@@ -26,6 +27,8 @@ test('a class that has not played three seasons is never called a miss', () => {
   const recent = draftLabHtml(study, { tab: 'average', cls: 2024 }, h), old = draftLabHtml(study, { tab: 'average', cls: 2023 }, h);
   assert.ok(recent.includes('Too early') && !recent.includes('>Miss<'));
   assert.ok(old.includes('>Miss<') && old.includes('>Star<'));
+  assert.equal(old.split('>Star<').length - 1, 1, 'two star seasons make a star');
+  assert.equal(old.split('>Comet<').length - 1, 1, 'one star season makes a comet, whatever the study file says');
 });
 
 test('a zero edge reads as 0%, not minus zero', () => {
@@ -35,10 +38,12 @@ test('a zero edge reads as 0%, not minus zero', () => {
 test('ten-year totals count every pick once across star, hit, miss and too early', () => {
   const html = draftLabHtml(study, { tab: 'totals', cls: null }, h);
   assert.ok(html.includes('<b>96</b>'), '96 picks studied');
-  // 2023 is settled: 1 star, 1 hit, 46 misses. 2024 is not: 1 star, 1 hit, 46 too early.
+  // 2023 is settled: 1 star, 1 comet, 1 hit, 45 misses. 2024 is not: 1 star, 1 comet, 1 hit, 45 too early.
   assert.ok(html.includes('<b>2 <small>2%</small></b><span>stars'));
-  assert.ok(html.includes('<b>46 <small>48%</small></b><span>misses'));
-  assert.ok(html.includes('<b>46 <small>48%</small></b><span>too early'));
+  assert.ok(html.includes('<b>2 <small>2%</small></b><span>comets'));
+  assert.ok(html.includes('<b>2 <small>2%</small></b><span>other hits'));
+  assert.ok(html.includes('<b>45 <small>47%</small></b><span>misses'));
+  assert.ok(html.includes('<b>45 <small>47%</small></b><span>too early'));
 });
 
 test('the report leads with the newest class, ranked by the model, then explains itself', () => {
@@ -70,4 +75,5 @@ test('the report ends with an appendix: one page per class, every pick with its 
     assert.equal(pages[i].split('<h3 class="rp-rh ap">').length - 1, 4, 'four rounds');
   });
   assert.equal(pages[0].split('class="rp-out star"').length - 1, 1, 'the one star in the 2023 class');
+  assert.equal(pages[0].split('class="rp-out comet"').length - 1, 1, 'and its one comet');
 });

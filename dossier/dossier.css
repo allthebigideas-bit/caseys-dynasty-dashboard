@@ -1745,3 +1745,12 @@ table.t tr.total td { border-top: 2px solid var(--line-2); font-weight: 700; }
   #print-lab .rp-pick.ap { grid-template-columns: 26px auto minmax(0, 1fr) 32px 38px; padding: 1.5px 10px; }
   #print-lab .rp-out.star { color: #9a6a00; } #print-lab .rp-out.hit { color: #14783c; } #print-lab .rp-out.miss { color: #b3261e; } #print-lab .rp-out.early { color: #777; }
 }
+
+/* Draft lab: comets (one star season) beside stars (two) */
+.pill.comet { color: #fff; background: linear-gradient(180deg, var(--violet-2), var(--violet)); border-color: var(--violet); font-weight: 700; }
+.rp-out.comet { color: var(--violet-2); }
+.rp-tiles.five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media screen and (max-width: 900px) { .rp-tiles.five { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media print { #print-lab .rp-out.comet { color: #6a2fc4; } }
+.lab-stats.six { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+@media (max-width: 1100px) { .lab-stats.six { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

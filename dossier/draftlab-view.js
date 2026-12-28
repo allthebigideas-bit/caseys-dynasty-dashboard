@@ -3,12 +3,13 @@
 // rookie-drafts job publishes (scripts/draft-lab/build.py → draft-lab.json) and returns HTML;
 // dossier.js loads it and wires the class picker (data-action labClass); the tabs are #draftlab/<tab> links.
 
-import { POS, COLOR, pct, slot, nflSlot, mean, svgEsc, outcome, stackRows, legend, groupCols, rateBar, traitTags, NUDGE_LABEL } from './draftlab-kit.js';
+import { POS, COLOR, pct, slot, nflSlot, mean, svgEsc, outcome, tierPlayers, tally as tallyOf, hitsIn, starLine, OUTCOMES, OUTCOME_COLOR, stackRows, legend, groupCols, rateBar, traitTags, NUDGE_LABEL } from './draftlab-kit.js';
 import { draftLabReportHtml } from './draftlab-report.js';
 
 const TABS = [['average', 'Average draft'], ['totals', 'Ten-year totals'], ['rounds', 'Positions by round'], ['hits', 'Hits and misses'], ['patterns', 'Patterns'], ['model', 'The model'], ['board', 'Draft board'], ['report', 'Report']];
 
 export function draftLabHtml(d, ui, h) {
+  tierPlayers(d);
   const { esc, posTag, pngBtn } = h;
   const tab = TABS.some(([k]) => k === ui.tab) ? ui.tab : 'average';
   const latest = d.classes[d.classes.length - 1];
@@ -32,32 +33,31 @@ export function draftLabHtml(d, ui, h) {
       return `<div class="lab-pick"><span class="lab-slot">${slot(p.rk)}</span>${posTag(p.p)}<span class="lab-name"><b>${esc(p.n)}</b><span class="faint small">${p.adp != null ? `ADP ${p.adp}${p.lo != null ? ` · ${p.lo}–${p.hi}` : ''}` : 'est.'} · ${nflSlot(p.nfl)}</span></span><span class="pill ${tone}" title="${p.br ? `Best finish at his position: ${p.br}` : 'No NFL season yet'}">${o}</span></div>`;
     }).join('')}</div>`;
     const counts = [1, 2, 3, 4].map((r) => ({ label: `Round ${r}`, counts: Object.fromEntries(POS.map((x) => [x, ps.filter((p) => Math.ceil(p.rk / 12) === r && p.p === x).length])) }));
-    const hits = ps.filter((p) => p.hit).length, stars = ps.filter((p) => p.star).length;
+    const hits = ps.filter((p) => p.hit).length, stars = ps.filter((p) => p.star).length, comets = ps.filter((p) => p.comet).length;
     return `${head}
       <div class="sec-h"><h3 style="margin:0">The average ${cls} rookie draft</h3>${pick}</div>
       <div class="card" id="lab-average"><div class="sec-h"><h3 style="margin:0">${cls} rookie draft</h3>${pngBtn('lab-average', `The average ${cls} rookie draft`, `rookie-draft-${cls}`, 1, tag)}</div>
-        <p class="lede">${real.has(cls) ? `Where each rookie went on average across ${d.drafts[cls]} one-quarterback drafts on Sleeper, with the range he went in and where the NFL took him.` : 'Estimated from position and NFL draft slot: Sleeper has no rookie drafts this far back.'} ${cls > d.trainMax ? 'This class has not played three seasons yet, so its outcomes are still moving.' : `So far: ${hits} hits, ${stars} of them stars.`}</p>
+        <p class="lede">${real.has(cls) ? `Where each rookie went on average across ${d.drafts[cls]} one-quarterback drafts on Sleeper, with the range he went in and where the NFL took him.` : 'Estimated from position and NFL draft slot: Sleeper has no rookie drafts this far back.'} ${cls > d.trainMax ? 'This class has not played three seasons yet, so its outcomes are still moving.' : `So far: ${hits} hits, ${stars} of them stars and ${comets} comets.`}</p>
         <div class="lab-rounds">${[1, 2, 3, 4].map(col).join('')}</div>
         <h3 style="margin-top:18px">Positions by round, ${cls}</h3>${stackRows(counts)}
-        <p class="faint small" style="margin:8px 0 0">A hit is a starter-level season in a player's first three (top ${d.start.QB} QB, top ${d.start.RB} RB, top ${d.start.WR} WR, top ${d.start.TE} TE in this league's scoring). A star is top ${d.star.QB} QB or TE, top ${d.star.RB} RB or WR.</p>
+        <p class="faint small" style="margin:8px 0 0">A hit is a starter-level season in a player's first three (top ${d.start.QB} QB, top ${d.start.RB} RB, top ${d.start.WR} WR, top ${d.start.TE} TE in this league's scoring). ${starLine(d)}</p>
       </div>`;
   }
 
   // ---- ten-year totals: every class rolled into one set of tables ----------------------------------
   if (tab === 'totals') {
     const all = drafted(d.players), years = d.classes.length;
-    const OUT = ['Star', 'Hit', 'Miss', 'Too early'];
-    const OCOL = { Star: 'var(--gold)', Hit: 'var(--green)', Miss: 'var(--red)', 'Too early': 'var(--faint)' };
-    const tally = (ps) => { const c = { Star: 0, Hit: 0, Miss: 0, 'Too early': 0 }; for (const p of ps) c[outcome(p, d.trainMax)[0]]++; return c; };
-    const decided = (c) => c.Star + c.Hit + c.Miss;
+    const OUT = OUTCOMES, OCOL = OUTCOME_COLOR;
+    const tally = (ps) => tallyOf(ps, d.trainMax);
+    const decided = (c) => hitsIn(c) + c.Miss;
     const T = tally(all);
     // One table row of outcomes for a group of picks: counts, shares of the group, and the hit rate among decided picks.
     const outRow = (label, ps, strong = false) => { const c = tally(ps), n = ps.length || 1, dn = decided(c);
-      return `<tr class="${strong ? 'total' : ''}"><td>${label}</td><td class="num">${ps.length}</td><td class="num">${pct(ps.length / all.length)}</td>${OUT.map((o) => `<td class="num">${c[o]} <span class="faint">${pct(c[o] / n)}</span></td>`).join('')}<td>${dn ? rateBar((c.Star + c.Hit) / dn, 'green') : ''}</td><td>${dn ? rateBar(c.Star / dn, 'gold') : ''}</td><td class="num">${dn ? Math.round(mean(ps.filter((p) => p.c <= d.trainMax || p.hit).map((p) => p.v))) : '–'}</td></tr>`; };
-    const outHead = (first) => `<thead><tr><th>${first}</th><th class="num">Picks</th><th class="num">Of all picks</th>${OUT.map((o) => `<th class="num">${o}</th>`).join('')}<th title="Stars and hits among picks whose outcome is settled">Hit rate, settled</th><th title="Stars among picks whose outcome is settled">Star rate, settled</th><th class="num" title="Average points above a replacement-level starter over the first three seasons, settled picks">Avg value</th></tr></thead>`;
+      return `<tr class="${strong ? 'total' : ''}"><td>${label}</td><td class="num">${ps.length}</td><td class="num">${pct(ps.length / all.length)}</td>${OUT.map((o) => `<td class="num">${c[o]} <span class="faint">${pct(c[o] / n)}</span></td>`).join('')}<td>${dn ? rateBar(hitsIn(c) / dn, 'green') : ''}</td><td>${dn ? rateBar(c.Star / dn, 'gold') : ''}</td><td class="num">${dn ? Math.round(mean(ps.filter((p) => p.c <= d.trainMax || p.hit).map((p) => p.v))) : '–'}</td></tr>`; };
+    const outHead = (first) => `<thead><tr><th>${first}</th><th class="num">Picks</th><th class="num">Of all picks</th>${OUT.map((o) => `<th class="num">${o}</th>`).join('')}<th title="Stars, comets and hits among picks whose outcome is settled">Hit rate, settled</th><th title="Stars among picks whose outcome is settled">Star rate, settled</th><th class="num" title="Average points above a replacement-level starter over the first three seasons, settled picks">Avg value</th></tr></thead>`;
     const byPos = POS.map((x) => [x, all.filter((p) => p.p === x)]);
     const byRound = [1, 2, 3, 4].map((r) => [r, all.filter((p) => Math.ceil(p.rk / 12) === r)]);
-    const tiles = [[all.length, `picks studied: ${years} classes of 48`], ...OUT.map((o) => [`${T[o]} <small>${pct(T[o] / all.length)}</small>`, o === 'Star' ? 'stars' : o === 'Hit' ? 'hits that fell short of star' : o === 'Miss' ? 'misses' : 'too early to call'])];
+    const tiles = [[all.length, `picks studied: ${years} classes of 48`], ...OUT.map((o) => [`${T[o]} <small>${pct(T[o] / all.length)}</small>`, o === 'Star' ? 'stars: two star seasons' : o === 'Comet' ? 'comets: one star season' : o === 'Hit' ? 'other hits' : o === 'Miss' ? 'misses' : 'too early to call'])];
     // positions by class: share of the 48 picks, and of the first round
     const shareRow = (label, ps, strong = false) => { const r1 = ps.filter((p) => p.rk <= 12);
       return `<tr class="${strong ? 'total' : ''}"><td>${label}</td>${POS.map((x) => `<td class="num">${pct(ps.filter((p) => p.p === x).length / (ps.length || 1))}</td>`).join('')}${POS.map((x, i) => `<td class="num ${i === 0 ? 'grp' : ''}">${pct(r1.filter((p) => p.p === x).length / (r1.length || 1))}</td>`).join('')}</tr>`; };
@@ -67,29 +67,29 @@ export function draftLabHtml(d, ui, h) {
     const srcRows = src.map(([l, f]) => `<tr><td>${l}</td><td class="num">${stars.filter(f).length}</td><td>${rateBar(stars.filter(f).length / (stars.length || 1), 'gold')}</td><td class="num">${hitsAll.filter(f).length}</td><td>${rateBar(hitsAll.filter(f).length / (hitsAll.length || 1), 'green')}</td></tr>`).join('');
     const posSrc = POS.map((x) => `<tr><td>${posTag(x)}</td><td class="num">${stars.filter((p) => p.p === x).length}</td><td>${rateBar(stars.filter((p) => p.p === x).length / (stars.length || 1), 'gold')}</td><td class="num">${hitsAll.filter((p) => p.p === x).length}</td><td>${rateBar(hitsAll.filter((p) => p.p === x).length / (hitsAll.length || 1), 'green')}</td></tr>`).join('');
     // every first-round slot over the ten classes
-    const slots = Array.from({ length: 12 }, (_, i) => { const ps = all.filter((p) => p.rk === i + 1), c = tally(ps), dn = decided(c); return { label: `1.${String(i + 1).padStart(2, '0')}`, vals: { Hit: dn ? (c.Star + c.Hit) / dn : null, Star: dn ? c.Star / dn : null }, tips: { Hit: `${dn} settled picks`, Star: `${dn} settled picks` } }; });
+    const slots = Array.from({ length: 12 }, (_, i) => { const ps = all.filter((p) => p.rk === i + 1), c = tally(ps), dn = decided(c); return { label: `1.${String(i + 1).padStart(2, '0')}`, vals: { Hit: dn ? hitsIn(c) / dn : null, Star: dn ? c.Star / dn : null }, tips: { Hit: `${dn} settled picks`, Star: `${dn} settled picks` } }; });
     // by where the NFL took him, for players picked in rookie drafts
     const nflTier = [['NFL round 1', (p) => p.nfl != null && p.nfl <= 32], ['NFL round 2', (p) => p.nfl > 32 && p.nfl <= 64], ['NFL round 3', (p) => p.nfl > 64 && p.nfl <= 105], ['NFL rounds 4–7', (p) => p.nfl > 105], ['Undrafted by the NFL', (p) => p.nfl == null]];
     const quick = [
-      ['First-round picks that hit', pct((() => { const c = tally(byRound[0][1]); return (c.Star + c.Hit) / (decided(c) || 1); })())],
-      ['Picks after round one that hit', pct((() => { const c = tally(all.filter((p) => p.rk > 12)); return (c.Star + c.Hit) / (decided(c) || 1); })())],
+      ['First-round picks that hit', pct((() => { const c = tally(byRound[0][1]); return hitsIn(c) / (decided(c) || 1); })())],
+      ['Picks after round one that hit', pct((() => { const c = tally(all.filter((p) => p.rk > 12)); return hitsIn(c) / (decided(c) || 1); })())],
       ['Stars per class, on average', (stars.length / years).toFixed(1)],
       ['Stars taken in round one', pct(stars.filter((p) => p.rk <= 12).length / (stars.length || 1))],
       ['Hits nobody drafted', `${hitsAll.filter((p) => p.rk > 48).length}`],
       ['Average rookie pick of a star', (() => { const s2 = stars.filter((p) => p.rk <= 48); return s2.length ? slot(Math.round(mean(s2.map((p) => p.rk)))) : '–'; })()],
       ['Most stars in one class', (() => { const by = d.classes.map((c) => [c, stars.filter((p) => p.c === c).length]).sort((a, b) => b[1] - a[1])[0]; return `${by[1]} in ${by[0]}`; })()],
-      ['Day-three NFL picks taken in rookie drafts that hit', pct((() => { const c = tally(all.filter((p) => p.nfl == null || p.nfl > 105)); return (c.Star + c.Hit) / (decided(c) || 1); })())],
+      ['Day-three NFL picks taken in rookie drafts that hit', pct((() => { const c = tally(all.filter((p) => p.nfl == null || p.nfl > 105)); return hitsIn(c) / (decided(c) || 1); })())],
     ];
     return `${head}
       <div class="card" id="lab-totals"><div class="sec-h"><h3 style="margin:0">Ten years of rookie drafts, ${d.classes[0]}–${latest}</h3>${pngBtn('lab-totals', `Rookie drafts ${d.classes[0]}–${latest}: the totals`, 'ten-year-totals', 1, tag)}</div>
-        <div class="lab-stats five">${tiles.map(([b, l]) => `<div><b>${b}</b><span>${l}</span></div>`).join('')}</div>
+        <div class="lab-stats six">${tiles.map(([b, l]) => `<div><b>${b}</b><span>${l}</span></div>`).join('')}</div>
         <h3>By position</h3>
         <div class="scroll"><table class="t">${outHead('Position')}<tbody>${byPos.map(([x, ps]) => outRow(posTag(x), ps)).join('')}${outRow('<b>All</b>', all, true)}</tbody></table></div>
         ${stackRows(byPos.map(([x, ps]) => ({ label: x, counts: tally(ps) })), OUT, OCOL, { aria: 'Outcomes by position' })}
         <h3 style="margin-top:16px">By round</h3>
         <div class="scroll"><table class="t">${outHead('Round')}<tbody>${byRound.map(([r, ps]) => outRow(`<b>Round ${r}</b>`, ps)).join('')}</tbody></table></div>
         ${stackRows(byRound.map(([r, ps]) => ({ label: `Round ${r}`, counts: tally(ps) })), OUT, OCOL, { aria: 'Outcomes by round' })}
-        <p class="faint small" style="margin:10px 0 0">Star: a top-${d.star.RB} season at RB or WR, top ${d.star.QB} at QB or TE, in his first three years. Hit: a starter-level season short of that. Miss: neither, with three seasons played. Too early: no hit yet and his class (${d.trainMax + 1} on) has not finished three seasons. Rates in the last columns leave the too-early picks out. ${estNote}</p></div>
+        <p class="faint small" style="margin:10px 0 0">${starLine(d)} Hit: a starter-level season short of that. Miss: neither, with three seasons played. Too early: no hit yet and his class (${d.trainMax + 1} on) has not finished three seasons. Rates in the last columns leave the too-early picks out. ${estNote}</p></div>
       <div class="two" style="margin-top:14px">
         <div class="card" id="lab-quick"><div class="sec-h"><h3 style="margin:0">Quick numbers</h3>${pngBtn('lab-quick', 'Rookie drafts: ten years in numbers', 'quick-numbers', 2, tag)}</div>
           <table class="t"><tbody>${quick.map(([l, v]) => `<tr><td>${l}</td><td class="num"><b>${v}</b></td></tr>`).join('')}</tbody></table></div>
@@ -103,7 +103,7 @@ export function draftLabHtml(d, ui, h) {
           ${groupCols(slots, ['Hit', 'Star'], { Hit: 'var(--green)', Star: 'var(--gold)' }, { max: 1, aria: 'Hit and star rate by first-round slot' })}</div>
         <div class="card" id="lab-nflmix"><div class="sec-h"><h3 style="margin:0">By where the NFL took them</h3>${pngBtn('lab-nflmix', 'Rookie draft picks by NFL draft round', 'by-nfl-round', 5, tag)}</div>
           <p class="lede">The same ${all.length} rookie-draft picks, grouped by NFL draft round.</p>
-          <div class="scroll"><table class="t"><thead><tr><th>NFL draft</th><th class="num">Picks</th><th class="num">Of all picks</th><th>Hit rate, settled</th><th>Star rate, settled</th></tr></thead><tbody>${nflTier.map(([l, f]) => { const ps = all.filter(f), c = tally(ps), dn = decided(c); return `<tr><td>${l}</td><td class="num">${ps.length}</td><td class="num">${pct(ps.length / all.length)}</td><td>${dn ? rateBar((c.Star + c.Hit) / dn, 'green') : ''}</td><td>${dn ? rateBar(c.Star / dn, 'gold') : ''}</td></tr>`; }).join('')}</tbody></table></div></div>
+          <div class="scroll"><table class="t"><thead><tr><th>NFL draft</th><th class="num">Picks</th><th class="num">Of all picks</th><th>Hit rate, settled</th><th>Star rate, settled</th></tr></thead><tbody>${nflTier.map(([l, f]) => { const ps = all.filter(f), c = tally(ps), dn = decided(c); return `<tr><td>${l}</td><td class="num">${ps.length}</td><td class="num">${pct(ps.length / all.length)}</td><td>${dn ? rateBar(hitsIn(c) / dn, 'green') : ''}</td><td>${dn ? rateBar(c.Star / dn, 'gold') : ''}</td></tr>`; }).join('')}</tbody></table></div></div>
       </div>
       <div class="card" style="margin-top:14px" id="lab-posyears"><div class="sec-h"><h3 style="margin:0">Positions, year by year</h3>${pngBtn('lab-posyears', 'Rookie drafts: positions by year', 'positions-by-year', 2, tag)}</div>
         <div class="scroll"><table class="t"><thead><tr><th rowspan="2">Class</th><th colspan="4" style="text-align:center">Share of all 48 picks</th><th colspan="4" class="grp" style="text-align:center">Share of round one</th></tr><tr>${[0, 1].map((k) => POS.map((x, i) => `<th class="num ${k && i === 0 ? 'grp' : ''}">${x}</th>`).join('')).join('')}</tr></thead>
