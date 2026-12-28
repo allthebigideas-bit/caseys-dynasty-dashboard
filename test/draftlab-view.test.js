@@ -57,3 +57,17 @@ test('the report says plainly when the model has not beaten the room', () => {
   const weak = { ...study, backtest: { ...study.backtest, edge: -0.02, lo: -0.1, hi: 0.05, realEdge: -0.03 } };
   assert.ok(draftLabHtml(weak, { tab: 'report' }, h).includes('has not beaten the room'));
 });
+
+test('the report ends with an appendix: one page per class, every pick with its result', () => {
+  const html = draftLabHtml(study, { tab: 'report', cls: null }, h);
+  const pages = html.split('<section class="rp-page rp-apx">').slice(1);
+  assert.equal(pages.length, study.classes.length);
+  assert.ok(html.indexOf('rp-apx') > html.indexOf('Five rules for draft night'), 'after the report proper');
+  study.classes.forEach((c, i) => {
+    assert.ok(pages[i].includes(`The average ${c} rookie draft`), 'oldest class first');
+    assert.ok(pages[i].includes(`Appendix · ${i + 1} of ${study.classes.length}`));
+    assert.equal(pages[i].split('class="rp-pick ap"').length - 1, 48, 'all 48 picks');
+    assert.equal(pages[i].split('<h3 class="rp-rh ap">').length - 1, 4, 'four rounds');
+  });
+  assert.equal(pages[0].split('class="rp-out star"').length - 1, 1, 'the one star in the 2023 class');
+});
