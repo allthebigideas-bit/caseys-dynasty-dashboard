@@ -1324,7 +1324,7 @@ function viewSummary() {
       { h: th('trades', 'Trades', 'num grp'), td: (r) => `<td class="num grp">${r.trades}</td>` },
       { h: th('curThen', 'Net then', 'num', 'Value received minus value given, using values from the week of each trade'), td: (r) => `<td class="num">${r.trades ? netCell(r.curThen) : faint}</td>` },
       { h: th('curNow', 'Net now', 'num', "Value received minus value given, using today's values"), td: (r) => `<td class="num">${r.trades ? netCell(r.curNow) : faint}</td>` },
-      { h: th('curPts', 'Pts +/−', 'num', 'Starter points scored for him by players he received, minus starter points scored for others by players he sent away'), td: (r) => `<td class="num">${r.trades ? ptsCell(r.curPts) : faint}</td>` },
+      { h: th('curPts', 'Pts +/−', 'num', 'Starter points scored for him by players he received, minus starter points scored for others by players he sent away. Playoff and consolation games count.'), td: (r) => `<td class="num">${r.trades ? ptsCell(r.curPts) : faint}</td>` },
     ] },
     { label: 'Earlier seasons', cols: [
       { h: th('histTrades', 'Trades', 'num grp'), td: (r) => `<td class="num grp">${r.histTrades}</td>` },
