@@ -158,3 +158,23 @@ test('model: a traded pick that has been used carries the player it became', asy
     assert.ok(a.becameName, 'the name the trade pages show in "became ..."');
   }
 });
+
+test('model: starter points from trades count playoff weeks, for teams that had a game', async () => {
+  const base = await rawFor();
+  const gained = (raw) => { const m = model(raw); return m.leagueTrades.reduce((t, nt) => t + nt.rids.reduce((u, r) => u + ((nt.pts && nt.pts[r] && nt.pts[r].gained) || 0), 0), 0); };
+  const last = Math.max(...Object.keys(base.matchups).map(Number).filter((w) => (base.matchups[w] || []).some((x) => x.points > 0) && w < base.nfl.week));
+  const at = (week15) => { const raw = structuredClone(base); raw.nfl.week = 16; if (week15) raw.matchups[15] = week15; return raw; };
+  const game = structuredClone(base.matchups[last]).map((x, i) => ({ ...x, matchup_id: Math.floor(i / 2) + 1 }));
+  const without = gained(at(null)), withPlayoffs = gained(at(game));
+  assert.ok(withPlayoffs > without, `a playoff week adds starter points (${without} -> ${withPlayoffs})`);
+  assert.equal(gained(at(game.map((x) => ({ ...x, matchup_id: null })))), without, 'a week with no game adds nothing');
+});
+
+test('sync: during the NFL playoffs every fantasy week counts as finished', async () => {
+  const post = structuredClone(rest);
+  post['/state/nfl'] = { ...post['/state/nfl'], season_type: 'post', week: 1 };
+  const sleeper = fixtureSleeper({ login: { userId: loginId, displayName: username }, rest: post, gql });
+  const raw = await createSync({ sleeper, store: memoryStore({ dossierSettings: {} }) }).syncLeague();
+  assert.equal(raw.nfl.week, 18);
+  assert.ok(model(raw).teams.some((t) => t.pf > 0), 'the regular season is still there');
+});
